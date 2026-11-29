@@ -272,6 +272,28 @@ describe('Mocked: POST /api/meetups/:meetupId/recommendations/from-places', () =
     expect(recommendationService.generate).not.toHaveBeenCalled();
   });
 
+  // Mocked behavior: getForMember returns two participants and searchNearby returns 3 places, but travelSeconds
+  //   returns travel times for the first participant only
+  // Input: organizer generates recommendations
+  // Expected status code: 400
+  // Expected behavior: missing times make the places unreachable instead of scoring the group on one member's
+  //   trip; generate and transitionStatus are not called
+  // Expected output: { error: "Not enough nearby places found. At least 3 are needed to start voting." }
+  test('does not start voting when one participant has no travel times', async () => {
+    searchMock.mockResolvedValue(['a', 'b', 'c'].map(placeId => ({
+      placeId, name: placeId, address: '', location: { lat: 49.26, lng: -123.25 },
+    })));
+    travelMock.mockResolvedValue([[600, 600, 600]]);
+    balancesMock.mockResolvedValue(new Map());
+    const res = await request(createApp())
+      .post(`/api/meetups/${meetupId}/recommendations/from-places`)
+      .set('Authorization', bearer(organizerId));
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: 'Not enough nearby places found. At least 3 are needed to start voting.' });
+    expect(recommendationService.generate).not.toHaveBeenCalled();
+    expect(meetupService.transitionStatus).not.toHaveBeenCalled();
+  });
+
   // Mocked behavior: searchNearby returns 3 places; travelSeconds rejects with UpstreamError
   // Input: organizer generates recommendations
   // Expected status code: 502

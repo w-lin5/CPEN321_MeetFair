@@ -7,6 +7,7 @@ import request, { type Test } from 'supertest';
 
 import { createApp } from '../../src/app';
 import { signSessionToken } from '../../src/common/session';
+import { tuning } from '../../src/config';
 import { attachRealtime } from '../../src/realtime/gateway';
 import { setRevoker, setRoomCloser, setTransport } from '../../src/realtime/publisher';
 import { VoteModel } from '../../src/voting-fairness/models';
@@ -30,6 +31,8 @@ type Ack = { ok: true } | { ok: false; error: string };
 const EVENT_TIMEOUT_MS = 2_000;
 // How long to wait before concluding that an event was (correctly) not delivered
 const SILENCE_MS = 200;
+// The burst test waits for two real update intervals, which exceeds Jest's default 5 s limit
+const BURST_TEST_TIMEOUT_MS = 20_000;
 
 let app: ReturnType<typeof createApp>;
 let httpServer: HttpServer;
@@ -78,11 +81,11 @@ async function join(socket: Socket, meetupId: unknown): Promise<Ack> {
   return ack;
 }
 
-function nextEvent<T>(socket: Socket, event: string): Promise<T> {
+function nextEvent<T>(socket: Socket, event: string, timeoutMs = EVENT_TIMEOUT_MS): Promise<T> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
-      reject(new Error(`No ${event} within ${EVENT_TIMEOUT_MS}ms`));
-    }, EVENT_TIMEOUT_MS);
+      reject(new Error(`No ${event} within ${timeoutMs}ms`));
+    }, timeoutMs);
     socket.once(event, (payload: T) => {
       clearTimeout(timer);
       resolve(payload);
@@ -97,8 +100,8 @@ function recorder(socket: Socket, event: string): unknown[] {
   return seen;
 }
 
-function silence(): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, SILENCE_MS));
+function silence(durationMs = SILENCE_MS): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, durationMs));
 }
 
 async function setup() {
@@ -263,6 +266,49 @@ describe('Unmocked: trip and participation updates', () => {
       .set('Authorization', `Bearer ${signSessionToken(member.id)}`).send({ lat: 49, lng: -123, accuracyM: 5 })).status).toBe(200);
     expect(await update).toEqual({ meetupId: meetup.id });
   });
+
+  // Input: organizer joins the room of a FINALIZED meetup; a participant starts a trip and sends four locations in quick
+  //   succession, stops sending for longer than two update intervals, then sends a fifth location
+  // Expected status code: 200 for every REST call
+  // Expected behavior: the burst produces one immediate "trip:updated" and one delayed "trip:updated"; by the delayed event
+  //   the trip list has the latest location. The idle period produces no events, and the fifth location is announced at once
+  // Expected output: each event is { meetupId } only, without coordinates
+  test('a burst of locations is announced once immediately and once after the update interval', async () => {
+    const organizer = await createUserN(1);
+    const member = await createUserN(2);
+    const group = await createGroup(organizer.id);
+    await addMember(group.id, member.id);
+    const meetup = await createFinalizedMeetup(group.id, organizer.id, [member.id]);
+    await MeetupModel.updateOne({ _id: meetup.id }, { $set: { scheduledAt: new Date(Date.now() - 60000) } });
+    const auth = `Bearer ${signSessionToken(member.id)}`;
+    const send = (lat: number): Test => request(app).put(`/api/meetups/${meetup.id}/trip/location`)
+      .set('Authorization', auth).send({ lat, lng: -123, accuracyM: 5 });
+    const socket = await client(signSessionToken(organizer.id));
+    expect(await join(socket, meetup.id)).toEqual({ ok: true });
+    const started = nextEvent(socket, 'trip:updated');
+    expect((await request(app).post(`/api/meetups/${meetup.id}/trip/start`).set('Authorization', auth)).status).toBe(200);
+    await started;
+
+    const seen = recorder(socket, 'trip:updated');
+    const leading = nextEvent(socket, 'trip:updated');
+    expect((await send(49)).status).toBe(200);
+    await leading;
+    const trailing = nextEvent(socket, 'trip:updated', tuning.tripUpdateIntervalMs + EVENT_TIMEOUT_MS);
+    for (const lat of [49.1, 49.2, 49.3]) expect((await send(lat)).status).toBe(200);
+    expect(seen).toHaveLength(1);
+    await trailing;
+    const trips = await request(app).get(`/api/meetups/${meetup.id}/trips`)
+      .set('Authorization', `Bearer ${signSessionToken(organizer.id)}`);
+    expect(trips.status).toBe(200);
+    expect(trips.body[0].location).toMatchObject({ lat: 49.3, lng: -123 });
+
+    await silence(tuning.tripUpdateIntervalMs + SILENCE_MS);
+    expect(seen).toEqual([{ meetupId: meetup.id }, { meetupId: meetup.id }]);
+
+    const next = nextEvent(socket, 'trip:updated', tuning.tripUpdateIntervalMs / 2);
+    expect((await send(49.4)).status).toBe(200);
+    expect(await next).toEqual({ meetupId: meetup.id });
+  }, BURST_TEST_TIMEOUT_MS);
 
   // Input: organizer joins the room of a SETUP meetup; a member submits, edits, then leaves their participation over REST
   // Expected status code: 200; 200; 204

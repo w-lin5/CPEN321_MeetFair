@@ -72,6 +72,48 @@ describe('Settlement preconditions and legacy data', () => {
   });
 });
 
+// Interface POST /api/meetups/:meetupId/settle
+describe('Mocked: POST /api/meetups/:meetupId/settle (missing API key)', () => {
+  const originalKey = process.env.GOOGLE_PLACES_API_KEY;
+  afterEach(() => {
+    if (originalKey === undefined) delete process.env.GOOGLE_PLACES_API_KEY;
+    else process.env.GOOGLE_PLACES_API_KEY = originalKey;
+  });
+
+  // Mocked behavior: GOOGLE_PLACES_API_KEY is unset at first; once it is set, Google Routes returns a 30-minute trip for
+  //   the organizer and a 10-minute trip for the member. The server log is captured
+  // Input: organizer settles a meetup that has no tracked trips or saved travel estimates, then retries with the key set
+  // Expected status code: 500; then 200
+  // Expected behavior: the failed attempt does not call Google and saves no snapshot or credits; the retry requests the
+  //   estimates once, settles the meetup and gives each member their share of the burden
+  // Expected output: { error: "Internal Server Error" }; then the SETTLED meetup
+  test('saves nothing without a Google key and settles on a retry once it is configured', async () => {
+    const fixture = await setup();
+    await RecommendationModel.deleteMany({ meetupId: fixture.meetup.id });
+    const log = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    delete process.env.GOOGLE_PLACES_API_KEY;
+    const failed = await fixture.settle();
+    expect(failed.status).toBe(500);
+    expect(failed.body).toEqual({ error: 'Internal Server Error' });
+    expect(log).toHaveBeenCalledWith('Unhandled error:', 'Missing required env var GOOGLE_PLACES_API_KEY');
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+    expect(await SettlementModel.countDocuments()).toBe(0);
+    await fixture.assertNoCredits();
+
+    process.env.GOOGLE_PLACES_API_KEY = 'settlement-test-key';
+    jest.mocked(globalThis.fetch).mockResolvedValueOnce(Response.json([
+      { condition: 'ROUTE_EXISTS', duration: '1800s' },
+      { condition: 'ROUTE_EXISTS', originIndex: 1, duration: '600s' },
+    ]));
+    const retry = await fixture.settle();
+    expect(retry.status).toBe(200);
+    expect(retry.body.status).toBe('SETTLED');
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+    expect(await fairCreditService.getBalance(fixture.organizer.id, fixture.group.id)).toBe(600);
+    expect(await fairCreditService.getBalance(fixture.member.id, fixture.group.id)).toBe(-600);
+  });
+});
+
 describe('Settlement snapshot failure and recovery', () => {
   test.each([new Error('storage unavailable'), null, 'connection lost', {}, { code: 123 }])('propagates a non-duplicate snapshot failure safely: %p', async failure => {
     const fixture = await setup();

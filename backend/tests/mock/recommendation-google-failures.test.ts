@@ -57,6 +57,17 @@ function googleResponses(...responses: Response[]) {
   return fetchMock;
 }
 
+// The UTC calendar date in the format of Google's date-specific opening hours
+function calendarDate(date: Date) {
+  return { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1, day: date.getUTCDate() };
+}
+
+// A raw write stands in for an older meetup: the schema no longer accepts retired preference values
+async function storePreferences(meetupId: string, preferences: string[]) {
+  const { _id } = await MeetupModel.findById(meetupId).orFail();
+  await MeetupModel.collection.updateOne({ _id }, { $set: { 'participants.0.preferences': preferences } });
+}
+
 const scenarios = [
   { endpoint: 'places/search', provider: 'Places', requests: 1, message: 'Unable to retrieve nearby places. Please try again later.' },
   { endpoint: 'recommendations/from-places', provider: 'Places', requests: 1, message: 'Unable to retrieve nearby places. Please try again later.' },
@@ -188,6 +199,212 @@ describe('Mocked: POST /api/meetups/:meetupId/places/search (provider data)', ()
     expect(result.body).toEqual({ candidates: [{ placeId: overnight!.id, name: overnight!.displayName.text, address: '',
       location: { lat: 49.26, lng: -123.25 }, types: ['cafe'] }], message: null });
     await fixture.assertUnchanged();
+  });
+
+  // Mocked behavior: Google Places returns HTTP 200 with a body that is not a list of places
+  // Input: organizer previews places for a SETUP meetup
+  // Expected status code: 502
+  // Expected behavior: the body is not mistaken for an empty search; meetup, recommendations, votes and events are unchanged
+  // Expected output: { error: "Unable to retrieve nearby places. Please try again later." }
+  test.each([null, [], { places: 'invalid' }])('reports an unexpected Places body as an upstream failure: %j', async body => {
+    const fixture = await setup('places/search');
+    googleResponses(Response.json(body));
+    const result = await fixture.call();
+    expect(result.status).toBe(502);
+    expect(result.body).toEqual({ error: 'Unable to retrieve nearby places. Please try again later.' });
+    await fixture.assertUnchanged();
+  });
+
+  // Mocked behavior: Google Places returns an always-open venue without address or types, after seven always-open
+  //   entries that are each invalid in one way (not an object, identity, name, location or coordinates)
+  // Input: organizer previews places for a SETUP meetup
+  // Expected status code: 200
+  // Expected behavior: invalid entries are dropped without failing the search; nothing is saved or broadcast
+  // Expected output: only the valid venue, with address "" and types []
+  test('drops venues without a usable identity or position and defaults optional details', async () => {
+    const fixture = await setup('places/search');
+    const [venue] = places;
+    const invalid = (id: string, overrides: object) => ({ ...venue, id, ...overrides });
+    googleResponses(Response.json({ places: [
+      null,
+      invalid('', {}),
+      invalid('x'.repeat(257), {}),
+      invalid('blank-name', { displayName: { text: '  ' } }),
+      invalid('no-location', { location: undefined }),
+      invalid('latitude-out-of-range', { location: { latitude: 90.1, longitude: 0 } }),
+      invalid('text-longitude', { location: { latitude: 0, longitude: '-123.25' } }),
+      { ...venue, types: undefined },
+    ] }));
+    const result = await fixture.call();
+    expect(result.status).toBe(200);
+    expect(result.body).toEqual({ candidates: [
+      { placeId: 'open-venue-1', name: 'Open venue 1', address: '', location: { lat: 49.26, lng: -123.25 }, types: [] },
+    ], message: null });
+    await fixture.assertUnchanged();
+  });
+
+  // Mocked behavior: Google Places returns venues whose status, timezone or weekly hours do not confirm they are open,
+  //   and one venue open from 00:00 to 01:00 on Sundays (Google omits the zero-valued day and hour)
+  // Input: organizer previews places for a meetup on a Sunday at 00:30 in the venues' timezone
+  // Expected status code: 200
+  // Expected behavior: omitted zeros are read as Sunday midnight; every unconfirmed venue is excluded; nothing is saved
+  // Expected output: only the Sunday venue
+  test('reads omitted zero-valued hours and excludes venues whose weekly hours are not confirmed', async () => {
+    const scheduledAt = new Date(Date.now() + 86_400_000);
+    scheduledAt.setUTCDate(scheduledAt.getUTCDate() + (7 - scheduledAt.getUTCDay()) % 7);
+    scheduledAt.setUTCHours(0, 30, 0, 0);
+    const fixture = await setup('places/search', scheduledAt);
+    const venue = (id: string, overrides: object) => ({ ...places[0], id, timeZone: { id: 'UTC' }, ...overrides });
+    googleResponses(Response.json({ places: [
+      venue('temporarily-closed', { businessStatus: 'CLOSED_TEMPORARILY' }),
+      venue('no-timezone', { timeZone: undefined }),
+      venue('no-hours', { regularOpeningHours: undefined }),
+      venue('invalid-hour', { regularOpeningHours: { periods: [{ open: {}, close: { day: 1, hour: 24 } }] } }),
+      venue('invalid-day', { regularOpeningHours: { periods: [{ open: {}, close: { day: 7, hour: 1 } }] } }),
+      venue('sunday-opening', { regularOpeningHours: { periods: [{ open: {}, close: { hour: 1 } }] } }),
+    ] }));
+    const result = await fixture.call();
+    expect(result.status).toBe(200);
+    expect(result.body.candidates.map((candidate: { placeId: string }) => candidate.placeId)).toEqual(['sunday-opening']);
+    expect(result.body.message).toBeNull();
+    await fixture.assertUnchanged();
+  });
+
+  // Mocked behavior: every venue has 24-hour weekly hours, but all except one also have malformed date-specific hours
+  //   (such as February 31 or hour 24) that would include the meetup if their invalid fields were accepted or ignored
+  // Input: organizer previews places for a meetup two days from now at noon in the venues' timezone
+  // Expected status code: 200
+  // Expected behavior: malformed date-specific hours exclude the venue, with no fallback to its weekly hours; nothing is saved
+  // Expected output: only the venue without date-specific hours
+  test('does not fall back to weekly hours when the date-specific hours are malformed', async () => {
+    const scheduledAt = new Date(Date.now() + 2 * 86_400_000);
+    scheduledAt.setUTCHours(12, 0, 0, 0);
+    const fixture = await setup('places/search', scheduledAt);
+    const date = calendarDate(scheduledAt);
+    const open = { date };
+    const close = { date, hour: 23 };
+    const venue = (id: string, currentOpeningHours?: object) =>
+      ({ ...places[0], id, timeZone: { id: 'UTC' }, currentOpeningHours });
+    googleResponses(Response.json({ places: [
+      venue('no-periods', {}),
+      venue('null-period', { periods: [null] }),
+      venue('null-opening', { periods: [{ open: null, close }] }),
+      venue('no-opening-date', { periods: [{ open: {}, close }] }),
+      venue('impossible-date', { periods: [{ open: { date: { year: 2025, month: 2, day: 31 } }, close }] }),
+      venue('invalid-closing-hour', { periods: [{ open, close: { date, hour: 24 } }] }),
+      venue('weekly-hours-only'),
+    ] }));
+    const result = await fixture.call();
+    expect(result.status).toBe(200);
+    expect(result.body.candidates.map((candidate: { placeId: string }) => candidate.placeId)).toEqual(['weekly-hours-only']);
+    await fixture.assertUnchanged();
+  });
+
+  // Mocked behavior: Google Places returns venues without weekly hours. One has the always-open marker in its
+  //   date-specific hours; two close at 23:59, but Google marks only one of those times as truncated by its 7-day window
+  // Input: organizer previews places for a meetup two days from now at 23:59:30 in the venues' timezone
+  // Expected status code: 200
+  // Expected behavior: a truncated closing time includes its final minute; a real 23:59 closing time does not; nothing is saved
+  // Expected output: the always-open venue and the venue with the truncated closing time
+  test('honours always-open and window-truncated date-specific hours', async () => {
+    const scheduledAt = new Date(Date.now() + 2 * 86_400_000);
+    scheduledAt.setUTCHours(23, 59, 30, 0);
+    const fixture = await setup('places/search', scheduledAt);
+    const date = calendarDate(scheduledAt);
+    const close = { date, hour: 23, minute: 59 };
+    const venue = (id: string, period: object) => ({ ...places[0], id, timeZone: { id: 'UTC' },
+      regularOpeningHours: { periods: [] }, currentOpeningHours: { periods: [period] } });
+    googleResponses(Response.json({ places: [
+      venue('always-open', { open: {} }),
+      venue('truncated-closing', { open: { date }, close: { ...close, truncated: true } }),
+      venue('real-closing', { open: { date }, close }),
+    ] }));
+    const result = await fixture.call();
+    expect(result.status).toBe(200);
+    expect(result.body.candidates.map((candidate: { placeId: string }) => candidate.placeId))
+      .toEqual(['always-open', 'truncated-closing']);
+    await fixture.assertUnchanged();
+  });
+
+  // Mocked behavior: Google Places returns no matches and its request body is captured
+  // Input: organizer previews places for a stored meetup that still has the retired STUDY preference, alone or with OUTDOORS
+  // Expected status code: 200
+  // Expected behavior: STUDY is ignored; Google receives the remaining preference's types, or cafes when none remain;
+  //   the meetup stays in SETUP and no recommendation is saved
+  // Expected output: { candidates: [], message: "No nearby places could be confirmed open at the meetup time." }
+  test.each([
+    { preferences: ['STUDY'], includedTypes: ['cafe'] },
+    { preferences: ['STUDY', 'OUTDOORS'], includedTypes: ['park'] },
+  ])('searches $includedTypes for stored preferences $preferences', async ({ preferences, includedTypes }) => {
+    const fixture = await setup('places/search');
+    await storePreferences(fixture.meetupId, preferences);
+    const fetchMock = googleResponses(Response.json({}));
+    const result = await fixture.call();
+    expect(result.status).toBe(200);
+    expect(result.body).toEqual({ candidates: [], message: 'No nearby places could be confirmed open at the meetup time.' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)).includedTypes).toEqual(includedTypes);
+    expect((await MeetupModel.findById(fixture.meetupId).orFail()).status).toBe('SETUP');
+    expect(await RecommendationModel.countDocuments({ meetupId: fixture.meetupId })).toBe(0);
+  });
+});
+
+describe.each(['places/search', 'recommendations/from-places'])('Mocked: POST /api/meetups/:meetupId/%s (missing API key)', endpoint => {
+  // Mocked behavior: GOOGLE_PLACES_API_KEY is unset, any Google request would fail, and the server log is captured
+  // Input: organizer previews or generates recommendations for a SETUP meetup
+  // Expected status code: 500
+  // Expected behavior: Google is not called; the cause is logged on the server only; meetup state and events are unchanged
+  // Expected output: { error: "Internal Server Error" }
+  test('reports a generic server error without calling Google', async () => {
+    const fixture = await setup(endpoint);
+    const fetchMock = googleResponses();
+    const log = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    delete process.env.GOOGLE_PLACES_API_KEY;
+    const result = await fixture.call();
+    expect(result.status).toBe(500);
+    expect(result.body).toEqual({ error: 'Internal Server Error' });
+    expect(log).toHaveBeenCalledWith('Unhandled error:', 'Missing required env var GOOGLE_PLACES_API_KEY');
+    expect(fetchMock).not.toHaveBeenCalled();
+    await fixture.assertUnchanged();
+  });
+});
+
+describe('Mocked: POST /api/meetups/:meetupId/recommendations/from-places (ranking)', () => {
+  const equalRoutes = () => Response.json(places.map((_, destinationIndex) => (
+    { condition: 'ROUTE_EXISTS', destinationIndex, duration: '600s' })));
+
+  // Mocked behavior: Google Places lists the same three venues in different orders; Google Routes gives each a 10-minute trip
+  // Input: organizer generates recommendations
+  // Expected status code: 201
+  // Expected behavior: equal scores are ordered by place ID, not by Google's order; that order is saved and voting starts
+  // Expected output: open-venue-1, open-venue-2, open-venue-3, all with the same total score
+  test.each([[[0, 1, 2]], [[2, 0, 1]]])('orders equally scored venues by place ID for provider order %j', async order => {
+    const fixture = await setup('recommendations/from-places');
+    googleResponses(Response.json({ places: order.map(index => places.at(index)) }), equalRoutes());
+    const result = await fixture.call();
+    expect(result.status).toBe(201);
+    const expectedIds = ['open-venue-1', 'open-venue-2', 'open-venue-3'];
+    expect(result.body.candidates.map((candidate: { placeId: string }) => candidate.placeId)).toEqual(expectedIds);
+    expect(result.body.candidates.map((candidate: { scores: { total: number } }) => candidate.scores.total)).toEqual([15, 15, 15]);
+    const saved = await RecommendationModel.findOne({ meetupId: fixture.meetupId }).orFail();
+    expect(saved.candidates.map(candidate => candidate.placeId)).toEqual(expectedIds);
+    expect((await MeetupModel.findById(fixture.meetupId).orFail()).status).toBe('VOTING');
+  });
+
+  // Mocked behavior: Google Places returns three open parks and Google Routes gives each a 10-minute trip
+  // Input: organizer generates recommendations; their stored preference is the retired STUDY value
+  // Expected status code: 201
+  // Expected behavior: STUDY cannot match any place type, so it adds no preference penalty to the saved scores
+  // Expected output: three candidates with preference score 0 and total score 15
+  test('does not penalize places for a retired stored preference', async () => {
+    const fixture = await setup('recommendations/from-places');
+    await storePreferences(fixture.meetupId, ['STUDY']);
+    googleResponses(Response.json({ places: places.map(place => ({ ...place, types: ['park'] })) }), equalRoutes());
+    const result = await fixture.call();
+    expect(result.status).toBe(201);
+    const saved = await RecommendationModel.findOne({ meetupId: fixture.meetupId }).lean().orFail();
+    expect(saved.candidates.map(candidate => candidate.scores?.preference)).toEqual([0, 0, 0]);
+    expect(saved.candidates.map(candidate => candidate.scores?.total)).toEqual([15, 15, 15]);
   });
 });
 
