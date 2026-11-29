@@ -64,7 +64,7 @@ All mocked recommendation HTTP interface tests now reside in `backend/tests/mock
 
 #### 2.1.2. Commit Hash Where Tests Run
 
-Verified backend revision for the combined interface coverage in Section 2.5: **TODO: re-add hash**
+Verified backend revision for the combined interface coverage in Section 2.5: **7c151d09cf483e56ddff89a72deb05e49aee79e9**
 
 #### 2.1.3. Explanation on How to Run the Tests
 
