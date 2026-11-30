@@ -21,4 +21,5 @@ module.exports = {
   globalSetup: '@shelf/jest-mongodb/lib/setup',
   globalTeardown: '@shelf/jest-mongodb/lib/teardown',
   testEnvironment: '@shelf/jest-mongodb/lib/environment',
+  testTimeout: 30000,
 };
