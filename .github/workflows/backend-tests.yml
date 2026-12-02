@@ -35,5 +35,5 @@ jobs:
         run: npm run build
       - name: Check TLS test prerequisite
         run: openssl version
-      - name: Run unit, mocked and database tests
+      - name: Run all backend tests (unit, mock, no-mock, NFR)
         run: npm test -- --ci --runInBand
