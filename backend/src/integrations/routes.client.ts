@@ -19,6 +19,9 @@ interface MatrixRequest {
   origins: { location: LatLng; row: (number | null)[] }[];
 }
 
+// An origin paired with the result row its travel times go into
+type OriginRow = RouteOrigin & { row: (number | null)[] };
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -41,12 +44,11 @@ function parseIndex(value: unknown, length: number): number | null {
 }
 
 // One request per travel mode, split so that origins x destinations stays within Google's limit
-function planRequests(origins: RouteOrigin[], rows: (number | null)[][], destinationCount: number): MatrixRequest[] {
+function planRequests(origins: OriginRow[], destinationCount: number): MatrixRequest[] {
   const perRequest = Math.max(1, Math.floor(MATRIX.maxElements / destinationCount));
   const byMode = new Map<TravelMode, MatrixRequest['origins']>();
-  origins.forEach(({ location, mode }, index) => {
-    // rows is created from this same origins array, so every visited index exists.
-    byMode.set(mode, [...(byMode.get(mode) ?? []), { location, row: rows[index]! }]);
+  origins.forEach(({ location, mode, row }) => {
+    byMode.set(mode, [...(byMode.get(mode) ?? []), { location, row }]);
   });
   const requests: MatrixRequest[] = [];
   for (const [mode, modeOrigins] of byMode) {
@@ -89,15 +91,19 @@ export async function travelSeconds(origins: RouteOrigin[], destinations: LatLng
   if (!apiKey) {
     throw new Error('Missing required env var GOOGLE_PLACES_API_KEY');
   }
-  const result = origins.map(() => destinations.map((): number | null => null));
+  const originRows: OriginRow[] = origins.map(origin => ({ ...origin, row: destinations.map((): number | null => null) }));
+  const result = originRows.map(origin => origin.row);
   if (origins.length === 0 || destinations.length === 0) return result;
 
   try {
-    const requests = planRequests(origins, result, destinations.length);
-    const responses = await Promise.all(requests.map(request => computeMatrix(apiKey, request, destinations)));
-    requests.forEach((request, requestIndex) => {
-      // Promise.all preserves one validated array response for every planned request.
-      for (const element of responses[requestIndex]!) {
+    const requests = planRequests(originRows, destinations.length);
+    // Each validated response stays paired with the request that produced it.
+    const responses = await Promise.all(requests.map(async request => ({
+      request,
+      elements: await computeMatrix(apiKey, request, destinations),
+    })));
+    for (const { request, elements } of responses) {
+      for (const element of elements) {
         if (!isRecord(element) || element.condition !== 'ROUTE_EXISTS') continue;
         const originIndex = parseIndex(element.originIndex, request.origins.length);
         const origin = originIndex === null ? undefined : request.origins.at(originIndex);
@@ -106,7 +112,7 @@ export async function travelSeconds(origins: RouteOrigin[], destinations: LatLng
         if (!origin || destinationIndex === null || seconds === null) continue;
         origin.row.splice(destinationIndex, 1, seconds);
       }
-    });
+    }
     return result;
   } catch {
     // Never expose Google's response, request headers, or the original exception.

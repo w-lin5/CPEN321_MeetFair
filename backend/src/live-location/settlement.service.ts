@@ -38,7 +38,8 @@ async function settle(meetupId: string, userId: string) {
       throw new Conflict('Wait for all started trips to arrive before settling Fair Credit');
     }
     const recommendation = await RecommendationModel.findOne({ meetupId });
-    const winner = recommendation?.candidates.find(candidate => candidate.placeId === meetup.winner!.placeId);
+    const winnerPlaceId = meetup.winner.placeId;
+    const winner = recommendation?.candidates.find(candidate => candidate.placeId === winnerPlaceId);
     const inputs: SettlementTrip[] = [];
     const missing = [];
     for (const member of meetup.participants) {
@@ -58,10 +59,15 @@ async function settle(meetupId: string, userId: string) {
       if (!winnerLocation || !Number.isFinite(winnerLocation.lat) || !Number.isFinite(winnerLocation.lng)) {
         throw new BadRequest('The destination has no valid location');
       }
-      const estimates = await travelSeconds(missing.map(member => ({ location: member.startLocation!, mode: member.travelMode })), [winnerLocation]);
+      const origins = missing.map(member => {
+        // The participant schema requires a start location, so this only guards malformed stored data.
+        if (!member.startLocation) throw new BadRequest('A participant has no starting location');
+        return { location: member.startLocation, mode: member.travelMode };
+      });
+      const estimates = await travelSeconds(origins, [winnerLocation]);
       missing.forEach((member, index) => {
         // travelSeconds returns one row per supplied origin, including unreachable routes.
-        const seconds = estimates[index]![0];
+        const seconds = estimates[index]?.[0];
         if (seconds == null) throw new Conflict('A participant has no usable travel estimate; ask them to complete a tracked trip');
         inputs.push({ userId: String(member.userId), mode: member.travelMode, actualSeconds: seconds, source: 'ESTIMATED' });
       });

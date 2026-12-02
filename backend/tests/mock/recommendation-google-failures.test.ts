@@ -12,12 +12,14 @@ import { addMember, addParticipants, createGroup, createMeetup, createUserN, fut
 const app = createApp();
 const secret = 'google-failure-test-secret';
 const originalKey = process.env.GOOGLE_PLACES_API_KEY;
-const places = [1, 2, 3].map(number => ({
+const place = (number: number) => ({
   id: `open-venue-${number}`, displayName: { text: `Open venue ${number}` },
   location: { latitude: 49.26, longitude: -123.25 }, types: ['cafe'],
   businessStatus: 'OPERATIONAL', timeZone: { id: 'America/Vancouver' },
   regularOpeningHours: { periods: [{ open: { day: 0, hour: 0 } }] },
-}));
+});
+// A fixed-length tuple, so destructured and indexed fixtures are never undefined
+const places = [place(1), place(2), place(3)] as const;
 beforeAll(startDb);
 beforeEach(() => { process.env.GOOGLE_PLACES_API_KEY = secret; });
 afterEach(async () => {
@@ -156,17 +158,17 @@ describe('Mocked: POST /api/meetups/:meetupId/places/search (provider data)', ()
     const [open, closed, malformed] = places;
     const day = scheduledAt.getUTCDay();
     const regularOpeningHours = { periods: [{ open: { day, hour: 9 }, close: { day, hour: 17 } }] };
-    const valid = { ...open!, timeZone: { id: 'UTC' }, regularOpeningHours, formattedAddress: '123 Test Street' };
+    const valid = { ...open, timeZone: { id: 'UTC' }, regularOpeningHours, formattedAddress: '123 Test Street' };
     const date = { year: scheduledAt.getUTCFullYear(), month: scheduledAt.getUTCMonth() + 1, day: scheduledAt.getUTCDate() };
-    const special = { ...closed!, id: 'exceptional-open', timeZone: valid.timeZone, regularOpeningHours: { periods: [] },
+    const special = { ...closed, id: 'exceptional-open', timeZone: valid.timeZone, regularOpeningHours: { periods: [] },
       currentOpeningHours: { periods: [{ open: { date, hour: 11 }, close: { date, hour: 13 } }] } };
     googleResponses(Response.json({ places: [
       valid,
-      { ...closed!, timeZone: valid.timeZone, regularOpeningHours, currentOpeningHours: { periods: [] } },
+      { ...closed, timeZone: valid.timeZone, regularOpeningHours, currentOpeningHours: { periods: [] } },
       special,
-      { ...malformed!, id: 'invalid-hours', regularOpeningHours: { periods: [null, { open: null }] } },
-      { ...malformed!, id: 'invalid-address', formattedAddress: 42 },
-      { ...malformed!, id: 'oversized-address', formattedAddress: 'x'.repeat(301) },
+      { ...malformed, id: 'invalid-hours', regularOpeningHours: { periods: [null, { open: null }] } },
+      { ...malformed, id: 'invalid-address', formattedAddress: 42 },
+      { ...malformed, id: 'oversized-address', formattedAddress: 'x'.repeat(301) },
       valid,
     ] }));
     const result = await fixture.call();
@@ -190,13 +192,13 @@ describe('Mocked: POST /api/meetups/:meetupId/places/search (provider data)', ()
     const open = { day: 6, hour: 22 };
     const hours = (hour: number, minute: number) => ({ periods: [{ open, close: { day: 0, hour, minute } }] });
     googleResponses(Response.json({ places: [
-      { ...overnight!, timeZone: { id: 'UTC' }, regularOpeningHours: hours(1, 0) },
-      { ...closesAtMeetup!, timeZone: { id: 'UTC' }, regularOpeningHours: hours(0, 30) },
-      { ...invalidZone!, timeZone: { id: 'Unknown/Timezone' }, regularOpeningHours: hours(1, 0) },
+      { ...overnight, timeZone: { id: 'UTC' }, regularOpeningHours: hours(1, 0) },
+      { ...closesAtMeetup, timeZone: { id: 'UTC' }, regularOpeningHours: hours(0, 30) },
+      { ...invalidZone, timeZone: { id: 'Unknown/Timezone' }, regularOpeningHours: hours(1, 0) },
     ] }));
     const result = await fixture.call();
     expect(result.status).toBe(200);
-    expect(result.body).toEqual({ candidates: [{ placeId: overnight!.id, name: overnight!.displayName.text, address: '',
+    expect(result.body).toEqual({ candidates: [{ placeId: overnight.id, name: overnight.displayName.text, address: '',
       location: { lat: 49.26, lng: -123.25 }, types: ['cafe'] }], message: null });
     await fixture.assertUnchanged();
   });
@@ -462,7 +464,7 @@ describe('Mocked: POST /api/meetups/:meetupId/recommendations/from-places (Googl
     await MeetupModel.updateOne({ _id: fixture.meetupId }, { $set: { participants: memberIds.map((userId, index) => ({
       ...PARTICIPATION, userId, travelMode: modeAt(index), startLocation: { ...PARTICIPATION.startLocation, lat: startLat(index) },
     })) } });
-    const venues = Array.from({ length: 10 }, (_, index) => ({ ...places[0]!, id: `venue-${index}` }));
+    const venues = Array.from({ length: 10 }, (_, index) => ({ ...places[0], id: `venue-${index}` }));
     const requests: { mode: string; origins: number; destinations: number }[] = [];
     type Waypoint = { waypoint: { location: { latLng: { latitude: number } } } };
     const secondsFor = (member: number, venue: number) => 120.5 + member + venue * 60;

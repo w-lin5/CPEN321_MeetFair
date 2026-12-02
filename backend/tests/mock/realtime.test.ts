@@ -22,6 +22,12 @@ let ioServer: Server;
 let url: string;
 const clients: Socket[] = [];
 
+// A connected client's socket id (socket.io-client types it as optional until connected)
+function socketId(socket: Socket): string {
+  if (socket.id === undefined) throw new Error('Socket is not connected');
+  return socket.id;
+}
+
 beforeAll(async () => {
   await startDb();
   httpServer = createServer(createApp());
@@ -87,7 +93,7 @@ describe('Mocked: meetup:join', () => {
     const connected = await client({ token: signSessionToken(user.id), privateJoinError: kind });
     await new Promise<void>(resolve => setImmediate(resolve));
     expect(log).toHaveBeenCalledWith('Socket handler failed:', kind === 'error' ? 'adapter join failed' : 'unknown');
-    expect(ioServer.sockets.sockets.get(connected.id!)?.rooms.has(`user:${user.id}`)).toBe(false);
+    expect(ioServer.sockets.sockets.get(socketId(connected))?.rooms.has(`user:${user.id}`)).toBe(false);
   });
 
   test('membership revoked during room join removes the unauthorized subscription', async () => {
@@ -101,7 +107,7 @@ describe('Mocked: meetup:join', () => {
     });
     const connected = await client({ token: signSessionToken(member.id) });
     expect(await join(connected, meetup.id)).toEqual({ ok: false, error: 'Not a member of this group' });
-    expect(ioServer.sockets.sockets.get(connected.id!)?.rooms.has(`meetup:${meetup.id}`)).toBe(false);
+    expect(ioServer.sockets.sockets.get(socketId(connected))?.rooms.has(`meetup:${meetup.id}`)).toBe(false);
   });
 
   test('revoking one user disconnects their socket but preserves another user\'s connection', async () => {
@@ -113,7 +119,7 @@ describe('Mocked: meetup:join', () => {
     publisher.revokeUser(user.id);
     await disconnected;
     expect(other.connected).toBe(true);
-    expect(ioServer.sockets.sockets.has(other.id!)).toBe(true);
+    expect(ioServer.sockets.sockets.has(socketId(other))).toBe(true);
   });
   // Input: group member joins their meetup's room
   // Expected output: ack { ok: false, error: "Internal Server Error" } (the internal message is not exposed)

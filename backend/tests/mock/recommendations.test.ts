@@ -147,13 +147,13 @@ describe('Mocked: fairness-ranked recommendations end to end', () => {
     try { await waiting; } finally { release(); }
     const results = await Promise.all(requests);
     expect(results.map(result => result.status).sort()).toEqual([201, 409]);
-    const rejected = results.find(result => result.status === 409)!;
-    expect(rejected.body).toEqual({ error: 'Recommendations can only be generated while the meetup is in SETUP' });
-    const accepted = results.find(result => result.status === 201)!;
+    const rejected = results.find(result => result.status === 409);
+    expect(rejected?.body).toEqual({ error: 'Recommendations can only be generated while the meetup is in SETUP' });
+    const accepted = results.find(result => result.status === 201);
     const stored = await RecommendationModel.findOne({ meetupId: meetup.id }).orFail();
     expect(await RecommendationModel.countDocuments({ meetupId: meetup.id })).toBe(1);
-    expect(stored.id).toBe(accepted.body.id);
-    expect(stored.candidates.map(candidate => candidate.placeId)).toEqual(accepted.body.candidates.map((candidate: { placeId: string }) => candidate.placeId));
+    expect(stored.id).toBe(accepted?.body.id);
+    expect(stored.candidates.map(candidate => candidate.placeId)).toEqual(accepted?.body.candidates.map((candidate: { placeId: string }) => candidate.placeId));
     expect((await MeetupModel.findById(meetup.id).orFail()).status).toBe('VOTING');
     expect(events).toEqual([
       { room: `meetup:${meetup.id}`, event: 'recommendations:ready', payload: { meetupId: meetup.id } },

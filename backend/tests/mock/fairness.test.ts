@@ -71,15 +71,15 @@ describe('Mocked: fairCreditService.settleMeetup', () => {
       actualSeconds: (i + 1) * 600,
       source: 'TRACKED' as const,
     }));
-    return { group, meetup, trips };
+    return { ada, grace, group, meetup, trips };
   }
 
   test('deleting a settled meetup preserves ledger values and renders missing historical names as null', async () => {
-    const { group, meetup, trips } = await setup();
+    const { ada, group, meetup, trips } = await setup();
     await fairCreditService.settleMeetup(group.id, meetup.id, trips);
     const before = await FairCreditEntryModel.find({ meetupId: meetup.id }).lean();
     await MeetupModel.deleteOne({ _id: meetup.id });
-    const history = await fairCreditService.getGroupFairness(group.id, trips[0]!.userId);
+    const history = await fairCreditService.getGroupFairness(group.id, ada.id);
     expect(history.ledger).toHaveLength(2);
     expect(history.ledger.every(entry => entry.meetupTitle === null && entry.placeName === null)).toBe(true);
     expect(await FairCreditEntryModel.find({ meetupId: meetup.id }).lean()).toEqual(before);
@@ -95,7 +95,7 @@ describe('Mocked: fairCreditService.settleMeetup', () => {
   });
 
   test.each(['ledger', 'balance'] as const)('a committed %s insert followed by a duplicate-key response is safe to resume', async stage => {
-    const { group, meetup, trips } = await setup();
+    const { ada, grace, group, meetup, trips } = await setup();
     const model = stage === 'ledger' ? FairCreditEntryModel : FairCreditModel;
     // Both model update methods share the updateOne boundary; retain each real write.
     if (stage === 'ledger') {
@@ -121,22 +121,22 @@ describe('Mocked: fairCreditService.settleMeetup', () => {
     }
     await fairCreditService.settleMeetup(group.id, meetup.id, trips, true);
     expect(await model.countDocuments()).toBe(2);
-    expect(await fairCreditService.getBalance(trips[0]!.userId, group.id)).toBe(-300);
-    expect(await fairCreditService.getBalance(trips[1]!.userId, group.id)).toBe(300);
+    expect(await fairCreditService.getBalance(ada.id, group.id)).toBe(-300);
+    expect(await fairCreditService.getBalance(grace.id, group.id)).toBe(300);
     await fairCreditService.settleMeetup(group.id, meetup.id, trips, true);
     expect(await FairCreditEntryModel.countDocuments()).toBe(2);
-    expect(await fairCreditService.getBalance(trips[0]!.userId, group.id)).toBe(-300);
+    expect(await fairCreditService.getBalance(ada.id, group.id)).toBe(-300);
   });
 
   test.each([null, 'connection lost', {}, { code: 123 }])('a non-duplicate balance failure preserves the ledger for retry: %p', async failure => {
-    const { group, meetup, trips } = await setup();
+    const { grace, group, meetup, trips } = await setup();
     jest.spyOn(FairCreditModel, 'updateOne').mockRejectedValueOnce(failure);
     await expect(fairCreditService.settleMeetup(group.id, meetup.id, trips, true)).rejects.toBe(failure);
     expect(await FairCreditEntryModel.countDocuments()).toBe(2);
     expect(await FairCreditModel.countDocuments()).toBe(0);
     await fairCreditService.settleMeetup(group.id, meetup.id, trips, true);
     expect(await FairCreditEntryModel.countDocuments()).toBe(2);
-    expect(await fairCreditService.getBalance(trips[1]!.userId, group.id)).toBe(300);
+    expect(await fairCreditService.getBalance(grace.id, group.id)).toBe(300);
   });
 
   // Input: valid settlement
@@ -172,7 +172,7 @@ describe('Mocked: fairCreditService.settleMeetup', () => {
   // Expected: real credit calculations preserve its members/durations; unknown provenance
   // is conservatively recorded as ESTIMATED, and retry cannot apply the balance twice.
   test('Legacy snapshot without source records estimated provenance without inventing participants', async () => {
-    const { group, meetup, trips } = await setup();
+    const { ada, group, meetup, trips } = await setup();
     await SettlementModel.collection.insertOne({ meetupId: meetup._id, groupId: group._id,
       trips: trips.map(({ source: _source, ...trip }) => trip) });
     const snapshot = await SettlementModel.findOne({ meetupId: meetup.id }).orFail();
@@ -184,7 +184,7 @@ describe('Mocked: fairCreditService.settleMeetup', () => {
     ]);
     await fairCreditService.settleMeetup(group.id, meetup.id, snapshot.trips, true);
     expect(await FairCreditEntryModel.countDocuments()).toBe(2);
-    expect(await fairCreditService.getBalance(trips[0]!.userId, group.id)).toBe(-300);
+    expect(await fairCreditService.getBalance(ada.id, group.id)).toBe(-300);
   });
 });
 

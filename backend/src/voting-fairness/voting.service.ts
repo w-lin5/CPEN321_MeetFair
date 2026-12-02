@@ -132,8 +132,9 @@ function pickWinner(
     return decision.placeId;
   }
   if (manualPick === undefined || !decision.placeIds.includes(manualPick)) {
-    // Both decision IDs and names come from the same stored candidate list.
-    const tiedNames = decision.placeIds.map((placeId) => candidateNames.get(placeId)!);
+    // Both decision IDs and names come from the same stored candidate list, in the same order.
+    const tied = new Set(decision.placeIds);
+    const tiedNames = [...candidateNames].filter(([placeId]) => tied.has(placeId)).map(([, name]) => name);
     throw new Conflict(`Tie between candidates ${tiedNames.join(', ')}; pick one of them as the winner`);
   }
   return manualPick;

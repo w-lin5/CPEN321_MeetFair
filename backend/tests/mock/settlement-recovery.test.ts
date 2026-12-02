@@ -3,6 +3,7 @@ import { createApp } from '../../src/app';
 import { TripModel } from '../../src/live-location/models';
 import { RecommendationModel } from '../../src/recommendation/models';
 import { setTransport } from '../../src/realtime/publisher';
+import { meetupService } from '../../src/users-groups/meetup.service';
 import { MeetupModel } from '../../src/users-groups/models';
 import { FairCreditEntryModel, FairCreditModel, SettlementModel } from '../../src/voting-fairness/models';
 import { fairCreditService } from '../../src/voting-fairness/fair-credit.service';
@@ -56,6 +57,28 @@ describe('Settlement preconditions and legacy data', () => {
     await RecommendationModel.deleteMany({ meetupId: fixture.meetup.id });
     const result = await fixture.settle();
     expect({ status: result.status, body: result.body }).toEqual({ status, body: { error: message } });
+    expect(await SettlementModel.countDocuments()).toBe(0);
+    await fixture.assertNoCredits();
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  // Input: settlement needs a Routes estimate, but a participant has no start location
+  // Expected status code: 400
+  // Expected behavior: rejects before calling Google, writing a snapshot or applying balances
+  // Expected output: { error: "A participant has no starting location" }
+  // Mocked behavior: meetupService.getForMember returns a participant whose startLocation is absent
+  //                  (Mongoose always hydrates the stored nested path, so this cannot come from the DB)
+  test('rejects a participant without a start location before requesting an estimate', async () => {
+    const fixture = await setup();
+    await RecommendationModel.deleteMany({ meetupId: fixture.meetup.id });
+    const normal = meetupService.getForMember.bind(meetupService);
+    jest.spyOn(meetupService, 'getForMember').mockImplementationOnce(async (id, userId) => {
+      const meetup = await normal(id, userId);
+      meetup.participants.forEach(participant => Object.defineProperty(participant, 'startLocation', { value: undefined }));
+      return meetup;
+    });
+    const result = await fixture.settle();
+    expect({ status: result.status, body: result.body }).toEqual({ status: 400, body: { error: 'A participant has no starting location' } });
     expect(await SettlementModel.countDocuments()).toBe(0);
     await fixture.assertNoCredits();
     expect(globalThis.fetch).not.toHaveBeenCalled();
