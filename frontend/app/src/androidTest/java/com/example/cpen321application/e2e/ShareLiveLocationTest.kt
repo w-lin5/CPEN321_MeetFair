@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
+import com.example.cpen321application.location.LiveLocationService
 import com.example.cpen321application.testutil.BaseE2ETest
 import com.example.cpen321application.testutil.NETWORK_TIMEOUT_MS
 import com.example.cpen321application.testutil.assumeMultiUserRun
@@ -37,8 +38,9 @@ import com.example.cpen321application.testutil.requireCreatedInviteCode
 import com.example.cpen321application.testutil.retryUntil
 import com.example.cpen321application.testutil.uniqueName
 import com.example.cpen321application.testutil.waitFor
-import com.example.cpen321application.testutil.waitForLocationPermissionPrompt
 import com.example.cpen321application.ui.common.TestTags
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
 import org.junit.Test
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -136,16 +138,17 @@ class ShareLiveLocationTest : BaseE2ETest() {
     fun shareLocation_deniedPermission() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-        // Start from a known permission state so Android shows the location prompt in this test.
-        device.executeShellCommand("pm revoke ${context.packageName} android.permission.ACCESS_FINE_LOCATION")
-        device.executeShellCommand("pm revoke ${context.packageName} android.permission.ACCESS_COARSE_LOCATION")
+        // Android kills the app and its instrumentation when a granted location permission is revoked.
+        // Reset permissions before launching this test when the device already has access.
+        assumeFalse("Run this case with location permission reset before instrumentation starts",
+            LiveLocationService.hasLocationPermission(context))
         // Avoid the Android 13+ notification prompt obscuring the location permission prompt.
         runCatching { device.executeShellCommand("pm grant ${context.packageName} android.permission.POST_NOTIFICATIONS") }
         openFinalizedMeetup(leadMinutes = 1)
 
         startSharingTrip()
-        device.waitForLocationPermissionPrompt()
-        device.denyLocationPermissionIfRequested()
+        assertTrue("Android should show a location permission dialog with a denial option",
+            device.denyLocationPermissionIfRequested())
 
         compose.waitFor(hasText("Location permission is required to share your trip. No trip was started."))
         compose.onNodeWithTag(TestTags.ERROR_TEXT)

@@ -12,9 +12,6 @@ fun grantLocationPermissionIfRequested() {
     UiDevice.getInstance(instrumentation).tapPermissionOptions(LOCATION_ALLOW_OPTIONS)
 }
 
-fun UiDevice.waitForLocationPermissionPrompt(timeoutMs: Long = 10_000): Boolean =
-    waitForPermissionOptions(LOCATION_ALLOW_OPTIONS, timeoutMs)
-
 fun UiDevice.denyLocationPermissionIfRequested(timeoutMs: Long = 10_000): Boolean {
     val deadline = System.currentTimeMillis() + timeoutMs
     while (System.currentTimeMillis() < deadline) {
@@ -35,15 +32,6 @@ private fun UiDevice.tapPermissionOptions(options: List<String>) {
             Thread.sleep(500)
         }
     }
-}
-
-private fun UiDevice.waitForPermissionOptions(options: List<String>, timeoutMs: Long): Boolean {
-    val deadline = System.currentTimeMillis() + timeoutMs
-    while (System.currentTimeMillis() < deadline) {
-        if (findPermissionOption(options) != null) return true
-        Thread.sleep(250)
-    }
-    return false
 }
 
 private fun UiDevice.findPermissionOption(options: List<String>) =

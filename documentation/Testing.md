@@ -480,7 +480,7 @@ Covers Share Live Location and View Members' Location.
   | 1a. The participant views the finalized meetup 10 minutes before scheduled time. | Create and finalize a meetup scheduled 10 minutes in the future. Open the meetup screen. |
   | 1a1. The app does not offer "I am leaving". | Check that the button with test tag `leaving_button` does not exist. |
   | **Failure 4a: denied location permission with retry** (`shareLocation_deniedPermission`) | |
-  | 4a. The participant denies location permission when prompted. | Revoke app location permissions via `pm revoke`. Click `leaving_button` and confirm "Share and start trip". Select "Don't allow" in the system permission dialog. |
+  | 4a. The participant denies location permission when prompted. | Prepare the device using the permission reset below before starting instrumentation. Click `leaving_button`, confirm "Share and start trip", and select "Don't allow" in the system permission dialog. |
   | 4a1. The system displays permission error; no trip is started. | Check that `error_text` displays "Location permission is required to share your trip. No trip was started." Check that `location_sharing_indicator` does not exist and `leaving_button` remains displayed. |
   | 4a2. The participant retries and grants permission. | Click `leaving_button`, confirm sharing dialog, and grant permission. Check that live location sharing starts successfully (`location_sharing_indicator` and `trip_status_text` displayed). |
   | **Failures 6a & 6b: connection outage and location retry** (`shareLocation_networkLoss`) | |
