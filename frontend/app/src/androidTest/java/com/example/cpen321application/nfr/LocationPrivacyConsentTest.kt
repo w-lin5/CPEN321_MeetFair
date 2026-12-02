@@ -22,6 +22,7 @@ import androidx.core.app.ActivityOptionsCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.cpen321application.AppContainer
 import com.example.cpen321application.location.LiveLocationService
+import com.example.cpen321application.ui.common.TestTags
 import com.example.cpen321application.ui.meetup.StartTripButton
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -82,7 +83,7 @@ class LocationPrivacyConsentTest {
         assertNull(LiveLocationService.status.value.meetupId)
         content(registry) { navigated = true }
         compose.runOnIdle { assertTrue(registry.requested.isEmpty()) }
-        compose.onNodeWithTag("start_trip_button").performClick()
+        compose.onNodeWithTag(TestTags.LEAVING_BUTTON).performClick()
         compose.onNodeWithText("Share your live location?").assertIsDisplayed()
         compose.onNodeWithText("Members of this group can see your latest location", substring = true).assertIsDisplayed()
         compose.runOnIdle { assertTrue(registry.requested.isEmpty()) }
@@ -100,9 +101,9 @@ class LocationPrivacyConsentTest {
         var navigated = false
         assertNull(LiveLocationService.status.value.meetupId)
         content(registry) { navigated = true }
-        compose.onNodeWithTag("start_trip_button").performClick()
+        compose.onNodeWithTag(TestTags.LEAVING_BUTTON).performClick()
         compose.runOnIdle { assertTrue(registry.requested.isEmpty()) }
-        compose.onNodeWithText("Share and start trip").performClick()
+        compose.onNodeWithTag(TestTags.SHARE_TRIP_CONFIRM).performClick()
         compose.onNodeWithText("Location permission is required to share your trip. No trip was started.").assertIsDisplayed()
         compose.runOnIdle {
             assertTrue(registry.requested.containsAll(listOf(
