@@ -67,7 +67,7 @@ async function settle(meetupId: string, userId: string) {
       const estimates = await travelSeconds(origins, [winnerLocation]);
       missing.forEach((member, index) => {
         // travelSeconds returns one row per supplied origin, including unreachable routes.
-        const seconds = estimates[index]?.[0];
+        const seconds = estimates.at(index)?.[0];
         if (seconds == null) throw new Conflict('A participant has no usable travel estimate; ask them to complete a tracked trip');
         inputs.push({ userId: String(member.userId), mode: member.travelMode, actualSeconds: seconds, source: 'ESTIMATED' });
       });

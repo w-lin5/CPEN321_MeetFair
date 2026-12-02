@@ -47,8 +47,8 @@ async function setup() {
   await addMember(group.id, member.id);
   const meetup = await createMeetup(group.id, organizer.id, { scheduledAt });
   await addParticipants(meetup.id, [organizer.id, member.id]);
-  const travel = jest.spyOn(routes, 'travelSeconds').mockImplementation(async (origins, destinations) =>
-    origins.map(() => destinations.map(() => 600)));
+  const travel = jest.spyOn(routes, 'travelSeconds').mockImplementation((origins, destinations) =>
+    Promise.resolve(origins.map(() => destinations.map(() => 600))));
   const fetchMock = jest.spyOn(globalThis, 'fetch');
   return { organizer, member, meetup, travel, fetchMock };
 }

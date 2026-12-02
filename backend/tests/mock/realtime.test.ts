@@ -25,7 +25,7 @@ const clients: Socket[] = [];
 // A connected client's socket id (socket.io-client types it as optional until connected)
 function socketId(socket: Socket): string {
   if (socket.id === undefined) throw new Error('Socket is not connected');
-  return socket.id;
+  return String(socket.id);
 }
 
 beforeAll(async () => {
@@ -37,10 +37,11 @@ beforeAll(async () => {
     const auth: unknown = socket.handshake.auth;
     if (typeof auth === 'object' && auth !== null && 'dropIdentity' in auth) socket.data = {};
     if (typeof auth === 'object' && auth !== null && 'privateJoinError' in auth) {
-      const failure = auth.privateJoinError === 'error' ? new Error('adapter join failed') : 'adapter unavailable';
+      // The primitive case deliberately rejects with a non-Error value.
+      const failure: unknown = auth.privateJoinError === 'error' ? new Error('adapter join failed') : 'adapter unavailable';
       const normalJoin = socket.join.bind(socket);
       jest.spyOn(socket, 'join').mockImplementation((rooms): ReturnType<typeof normalJoin> =>
-        rooms === `user:${socket.data.userId}` ? Promise.reject(failure) : normalJoin(rooms));
+        rooms === `user:${socket.data.userId}` ? Promise.resolve().then(() => { throw failure; }) : normalJoin(rooms));
     }
     next();
   });
@@ -115,7 +116,7 @@ describe('Mocked: meetup:join', () => {
     const otherUser = await createUserN(2);
     const first = await client({ token: signSessionToken(user.id) });
     const other = await client({ token: signSessionToken(otherUser.id) });
-    const disconnected = new Promise<void>(resolve => { first.once('disconnect', () => resolve()); });
+    const disconnected = new Promise<void>(resolve => { first.once('disconnect', () => { resolve(); }); });
     publisher.revokeUser(user.id);
     await disconnected;
     expect(other.connected).toBe(true);

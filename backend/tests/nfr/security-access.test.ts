@@ -68,7 +68,8 @@ describe('NFR SEC-2: verify session tokens before protected reads or changes', (
     const { member, group, meetup } = await setup();
     const before = JSON.stringify(await MeetupModel.findById(meetup.id).lean());
     const token = kind === 'expired' ? expiredToken(member.id) : `${signSessionToken(member.id)}x`;
-    const error = kind === 'missing' ? 'Missing bearer token'
+    const error = kind === 'missing'
+      ? 'Missing bearer token'
       : kind === 'expired' ? 'Invalid or expired session token' : 'Invalid session token';
     for (const call of protectedRequests(group.id, meetup.id)) {
       if (kind !== 'missing') call.set('Authorization', `Bearer ${token}`);

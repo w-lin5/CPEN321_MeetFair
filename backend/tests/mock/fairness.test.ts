@@ -174,7 +174,7 @@ describe('Mocked: fairCreditService.settleMeetup', () => {
   test('Legacy snapshot without source records estimated provenance without inventing participants', async () => {
     const { ada, group, meetup, trips } = await setup();
     await SettlementModel.collection.insertOne({ meetupId: meetup._id, groupId: group._id,
-      trips: trips.map(({ source: _source, ...trip }) => trip) });
+      trips: trips.map(({ userId, mode, actualSeconds }) => ({ userId, mode, actualSeconds })) });
     const snapshot = await SettlementModel.findOne({ meetupId: meetup.id }).orFail();
     await fairCreditService.settleMeetup(group.id, meetup.id, snapshot.trips, true);
     const rows = await FairCreditEntryModel.find({ meetupId: meetup.id }).lean();

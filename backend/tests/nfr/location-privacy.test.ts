@@ -63,7 +63,8 @@ describe('NFR LOC-2: every position read/write checks the session and group memb
     const snapshot = JSON.stringify(await stored());
     const calls = [request(app).get(`/api/meetups/${meetup.id}/trips`),
       request(app).put(`/api/meetups/${meetup.id}/trip/location`).send(LATEST)];
-    const error = kind === 'missing token' ? 'Missing bearer token'
+    const error = kind === 'missing token'
+      ? 'Missing bearer token'
       : kind === 'invalid token' ? 'Invalid session token' : 'Not a member of this group';
     for (const call of calls) {
       if (kind !== 'missing token') call.set('Authorization', kind === 'outsider' ? bearer(outsider.id) : 'Bearer invalid-token');

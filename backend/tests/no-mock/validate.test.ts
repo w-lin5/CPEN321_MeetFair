@@ -16,6 +16,16 @@ import {
 const COLORS = ['red', 'green', 'blue'] as const;
 const OBJECT_ID = '507f1f77bcf86cd799439011';
 
+// What the action threw, or undefined when it returned normally
+function thrownBy(action: () => unknown): unknown {
+  try {
+    action();
+  } catch (error) {
+    return error;
+  }
+  return undefined;
+}
+
 describe('Unmocked: objectList', () => {
   test('returns fields for exactly the requested number of objects, including an empty list', () => {
     expect(objectList(fields({ rows: [{ label: 'one' }, { label: 'two' }] }), 'rows', 2))
@@ -24,13 +34,13 @@ describe('Unmocked: objectList', () => {
   });
 
   test.each([undefined, null, {}, 'rows', [], [{}, {}, {}]])('rejects a missing, non-array or wrong-length list: %j', rows => {
-    expect(() => objectList(fields({ rows }), 'rows', 2)).toThrow(
-      expect.objectContaining({ details: ['rows must contain exactly 2 items'] }));
+    expect(thrownBy(() => objectList(fields({ rows }), 'rows', 2)))
+      .toEqual(expect.objectContaining({ details: ['rows must contain exactly 2 items'] }));
   });
 
   test('reports the index of a malformed entry instead of silently dropping it', () => {
-    expect(() => objectList(fields({ rows: [{ label: 'valid' }, null] }), 'rows', 2)).toThrow(
-      expect.objectContaining({ details: ['rows[1] must be an object'] }));
+    expect(thrownBy(() => objectList(fields({ rows: [{ label: 'valid' }, null] }), 'rows', 2)))
+      .toEqual(expect.objectContaining({ details: ['rows[1] must be an object'] }));
   });
 });
 

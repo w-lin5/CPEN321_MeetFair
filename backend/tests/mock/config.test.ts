@@ -2,7 +2,7 @@ const ENV_KEYS = ['NODE_ENV', 'PORT', 'MONGODB_URI', 'JWT_SECRET', 'GOOGLE_CLIEN
 
 type ConfigModule = typeof import('../../src/config');
 
-let savedEnv: NodeJS.ProcessEnv = {};
+let savedEnv: typeof process.env = {};
 
 // Load config.ts fresh with exactly the given environment (and without reading backend/.env)
 function loadConfig(vars: Partial<Record<(typeof ENV_KEYS)[number], string>>): ConfigModule {

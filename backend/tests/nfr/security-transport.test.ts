@@ -22,7 +22,8 @@ import { addMember, createGroup, createMeetup, createUserN } from '../helpers/fa
 // Requirements 3.7.1 / 4.7.1. Boot the production index with real HTTPS and Socket.IO.
 // Substitute only DB bootstrap (already connected to the test DB), port and test PEM paths.
 let server: HttpsServer | undefined;
-let ioServer: Server | undefined;
+// Set once the production bootstrap attaches Socket.IO
+const realtime: { io?: Server } = {};
 let url: string;
 let cert: Buffer;
 let pemDirectory: string;
@@ -34,13 +35,13 @@ beforeAll(async () => {
   const gitOpenSsl = 'C:\\Program Files\\Git\\usr\\bin\\openssl.exe';
   const openssl = process.platform === 'win32' && fs.existsSync(gitOpenSsl) ? gitOpenSsl : 'openssl';
   // Generate a disposable certificate at runtime, so no checked-in credential or fixed expiry is needed.
-  execFileSync(openssl, [
+  // openssl runs inside the temporary directory: it prints the certificate and then the key to stdout.
+  const inPemDirectory = { cwd: pemDirectory, stdio: 'pipe', timeout: 15_000 } as const;
+  cert = execFileSync(openssl, [
     'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
-    '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1',
-    '-keyout', path.join(pemDirectory, 'key.pem'), '-out', path.join(pemDirectory, 'cert.pem'),
-  ], { stdio: 'pipe', timeout: 15_000 });
-  cert = fs.readFileSync(path.join(pemDirectory, 'cert.pem'));
-  const key = fs.readFileSync(path.join(pemDirectory, 'key.pem'));
+    '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1', '-keyout', 'key.pem',
+  ], inPemDirectory);
+  const key = execFileSync(openssl, ['pkey', '-in', 'key.pem'], inPemDirectory);
   const originalFs = jest.requireActual<typeof fs>('node:fs');
   const onSignal = jest.spyOn(process, 'on').mockImplementation(() => process);
   const startupLog = jest.spyOn(console, 'info').mockImplementation(() => undefined);
@@ -53,12 +54,12 @@ beforeAll(async () => {
       }));
       jest.doMock('../../src/app', () => ({ createApp }));
       jest.doMock('../../src/config', () => ({ env: { ...env, port: 0 } }));
-      jest.doMock('../../src/db', () => ({ connectDb: async () => undefined, disconnectDb: async () => undefined }));
+      jest.doMock('../../src/db', () => ({ connectDb: () => Promise.resolve(), disconnectDb: () => Promise.resolve() }));
       jest.doMock('../../src/realtime/gateway', () => ({
         attachRealtime: (listener: HttpsServer): Server => {
           server = listener;
-          ioServer = attachRealtime(listener);
-          return ioServer;
+          realtime.io = attachRealtime(listener);
+          return realtime.io;
         },
       }));
       jest.requireActual('../../src/index');
@@ -86,8 +87,8 @@ afterAll(async () => {
   setRoomCloser(null);
   setRevoker(null);
   setTransport(null);
-  if (ioServer) await ioServer.close();
-  else if (server) await new Promise<void>(resolve => server?.close(() => resolve()));
+  if (realtime.io) await realtime.io.close();
+  else if (server) await new Promise<void>(resolve => { server?.close(() => { resolve(); }); });
   await stopDb();
   if (pemDirectory) fs.rmSync(pemDirectory, { recursive: true, force: true });
 });
@@ -99,7 +100,7 @@ function socketClient(token?: string): Promise<Socket> {
   });
   clients.push(socket);
   return new Promise((resolve, reject) => {
-    socket.once('connect', () => resolve(socket));
+    socket.once('connect', () => { resolve(socket); });
     socket.once('connect_error', reject);
   });
 }
@@ -122,10 +123,10 @@ describe('NFR SEC-1: user data uses HTTPS on the configured production listener'
       const call = httpGet(url.replace('https:', 'http:') + '/api/users/me', response => {
         let body = '';
         response.on('data', (chunk: Buffer) => { body += chunk.toString(); });
-        response.on('end', () => resolve({ code: response.statusCode ?? 0, body }));
+        response.on('end', () => { resolve({ code: response.statusCode ?? 0, body }); });
       });
       call.setTimeout(2_000, () => call.destroy(new Error('Plaintext probe timed out')));
-      call.on('error', (error: NodeJS.ErrnoException) => {
+      call.on('error', (error: Error & { code?: string }) => {
         if (error.code === 'ECONNRESET') resolve({ code: error.code, body: '' });
         else reject(error);
       });
@@ -156,8 +157,8 @@ describe('NFR SEC-2/SEC-3: WSS authenticates sessions and enforces meetup member
     const room = `meetup:${meetup.id}`;
     await expect(allowed.timeout(2_000).emitWithAck('meetup:join', { meetupId: meetup.id })).resolves.toEqual({ ok: true });
     await expect(denied.timeout(2_000).emitWithAck('meetup:join', { meetupId: meetup.id })).resolves.toEqual({ ok: false, error: 'Not a member of this group' });
-    expect(ioServer?.sockets.sockets.get(allowed.id ?? '')?.rooms.has(room)).toBe(true);
-    expect(ioServer?.sockets.sockets.get(denied.id ?? '')?.rooms.has(room)).toBe(false);
+    expect(realtime.io?.sockets.sockets.get(allowed.id ?? '')?.rooms.has(room)).toBe(true);
+    expect(realtime.io?.sockets.sockets.get(denied.id ?? '')?.rooms.has(room)).toBe(false);
     // A real membership change lets the same authenticated user join; the denial was role-based.
     await addMember(group.id, outsider.id);
     await expect(denied.timeout(2_000).emitWithAck('meetup:join', { meetupId: meetup.id })).resolves.toEqual({ ok: true });

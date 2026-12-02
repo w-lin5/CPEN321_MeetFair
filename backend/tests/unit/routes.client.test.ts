@@ -63,7 +63,7 @@ describe('Mocked: travelSeconds', () => {
   // Expected behavior: split into requests of at most 100 elements (10 + 5 origins)
   // Expected output: every entry null
   test('splits large matrices to stay within Google\'s element limit', async () => {
-    fetchMock.mockImplementation(async () => new Response('[]'));
+    fetchMock.mockImplementation(() => Promise.resolve(new Response('[]')));
     const result = await travelSeconds(
       Array.from({ length: 15 }, () => ({ location: UBC, mode: 'TRANSIT' as const })),
       Array.from({ length: 10 }, () => DOWNTOWN),

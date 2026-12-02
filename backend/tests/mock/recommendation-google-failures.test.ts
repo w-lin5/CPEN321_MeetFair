@@ -82,11 +82,11 @@ describe.each(scenarios)('Mocked Google failures: $endpoint / $provider', scenar
   // Expected: exact safe 502 error, no persisted changes, votes or success events.
   test.each([403, 429, 500])('sanitizes Google HTTP %i and preserves all meetup state', async status => {
     const fixture = await setup(scenario.endpoint);
-    const fetchMock = jest.spyOn(globalThis, 'fetch').mockImplementation(async url => {
+    const fetchMock = jest.spyOn(globalThis, 'fetch').mockImplementation(url => {
       if (scenario.provider === 'Routes' && String(url).includes('places.googleapis.com')) {
-        return new Response(JSON.stringify({ places }));
+        return Promise.resolve(new Response(JSON.stringify({ places })));
       }
-      return new Response(JSON.stringify({ error: { message: secret } }), { status });
+      return Promise.resolve(new Response(JSON.stringify({ error: { message: secret } }), { status }));
     });
     const result = await fixture.call();
     expect(result.status).toBe(502);
@@ -114,7 +114,8 @@ describe.each(scenarios)('Mocked Google failures: $endpoint / $provider', scenar
       return new Promise<Response>((_resolve, reject) => {
         const signal = options?.signal;
         if (!signal) { reject(new Error('Missing timeout signal')); return; }
-        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+        // The abort reason is a DOMException, which is an Error.
+        signal.addEventListener('abort', () => { reject(signal.reason as Error); }, { once: true });
         entered();
       });
     });
@@ -467,18 +468,18 @@ describe('Mocked: POST /api/meetups/:meetupId/recommendations/from-places (Googl
     })) } });
     const venues = Array.from({ length: 10 }, (_, index) => ({ ...places[0], id: `venue-${index}` }));
     const requests: { mode: string; origins: number; destinations: number }[] = [];
-    type Waypoint = { waypoint: { location: { latLng: { latitude: number } } } };
+    interface Waypoint { waypoint: { location: { latLng: { latitude: number } } } }
     const secondsFor = (member: number, venue: number) => 120.5 + member + venue * 60;
-    jest.spyOn(globalThis, 'fetch').mockImplementation(async (url, options) => {
+    jest.spyOn(globalThis, 'fetch').mockImplementation((url, options) => {
       const host = new URL(String(url)).hostname;
-      if (host === 'places.googleapis.com') return Response.json({ places: venues });
-      if (host !== 'routes.googleapis.com') throw new Error('Unexpected Google request');
+      if (host === 'places.googleapis.com') return Promise.resolve(Response.json({ places: venues }));
+      if (host !== 'routes.googleapis.com') return Promise.reject(new Error('Unexpected Google request'));
       const matrix = JSON.parse(String(options?.body)) as { origins: Waypoint[]; destinations: Waypoint[]; travelMode: string };
       requests.push({ mode: matrix.travelMode, origins: matrix.origins.length, destinations: matrix.destinations.length });
-      return Response.json(matrix.origins.flatMap((origin, i) => matrix.destinations.map((_, j) => ({
+      return Promise.resolve(Response.json(matrix.origins.flatMap((origin, i) => matrix.destinations.map((_, j) => ({
         condition: 'ROUTE_EXISTS', originIndex: i || undefined, destinationIndex: j || undefined,
         duration: `${secondsFor(Math.round((origin.waypoint.location.latLng.latitude - 49) * 100), j)}s`,
-      }))));
+      })))));
     });
     const result = await fixture.call();
     expect(result.status).toBe(201);
@@ -493,7 +494,7 @@ describe('Mocked: POST /api/meetups/:meetupId/recommendations/from-places (Googl
     expect(result.body.candidates.map((candidate: { placeId: string }) => candidate.placeId)).toEqual(expectedIds);
     expect(saved.candidates.map(candidate => candidate.placeId)).toEqual(expectedIds);
     saved.candidates.forEach((candidate, venue) => {
-      expect(candidate.travel?.map(row => ({ userId: String(row.userId), mode: row.mode, seconds: row.seconds })))
+      expect(candidate.travel.map(row => ({ userId: String(row.userId), mode: row.mode, seconds: row.seconds })))
         .toEqual(memberIds.map((userId, member) => ({ userId, mode: modeAt(member), seconds: secondsFor(member, venue) })));
     });
     expect((await MeetupModel.findById(fixture.meetupId).orFail()).status).toBe('VOTING');

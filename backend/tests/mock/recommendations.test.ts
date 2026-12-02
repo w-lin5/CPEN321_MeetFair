@@ -15,8 +15,8 @@ beforeAll(startDb);
 beforeEach(() => {
   jest.spyOn(placesClient, 'searchNearby').mockResolvedValue(CANDIDATES);
   // Every participant reaches every place in 10 minutes
-  jest.spyOn(routesClient, 'travelSeconds').mockImplementation(async (origins, destinations) =>
-    origins.map(() => destinations.map(() => 600)));
+  jest.spyOn(routesClient, 'travelSeconds').mockImplementation((origins, destinations) =>
+    Promise.resolve(origins.map(() => destinations.map(() => 600))));
 });
 afterEach(async () => {
   jest.restoreAllMocks();
@@ -120,7 +120,7 @@ async function setupThreeMembers() {
   ] } });
   jest.spyOn(placesClient, 'searchNearby').mockResolvedValue(SPREAD_PLACES);
   jest.spyOn(routesClient, 'travelSeconds').mockResolvedValue(SPREAD_MINUTES.map(row => row.map(m => m * 60)));
-  return { a: a, b: b, c: c, group, meetup };
+  return { a, b, c, group, meetup };
 }
 
 // Interface POST /api/meetups/:meetupId/recommendations/from-places, GET /api/meetups/:meetupId/recommendations
@@ -185,7 +185,7 @@ describe('Mocked: fairness-ranked recommendations end to end', () => {
       .get(`/api/meetups/${meetup.id}/recommendations`)
       .set('Authorization', bearer(b.id));
     expect(loaded.status).toBe(200);
-    expect(loaded.body.candidates[1].scores.total).toBeCloseTo(res.body.candidates[1].scores.total);
+    expect(loaded.body.candidates[1].scores.total).toBeCloseTo(res.body.candidates[1].scores.total as number);
   });
 
   // Mocked behavior: as above, but member c has 5 hours of Fair Credit in the group

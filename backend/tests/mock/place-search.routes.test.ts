@@ -230,8 +230,8 @@ describe('Mocked: POST /api/meetups/:meetupId/recommendations/from-places', () =
     travelMock.mockResolvedValue([row, row]);
     balancesMock.mockResolvedValue(new Map([[organizerId, 0], ['other', 0]]));
     const generateMock = jest.mocked(recommendationService.generate);
-    generateMock.mockImplementation(async (id, _user, ranked) =>
-      ({ meetupId: id, candidates: ranked }) as unknown as Awaited<ReturnType<typeof recommendationService.generate>>);
+    generateMock.mockImplementation((id, _user, ranked) =>
+      Promise.resolve({ meetupId: id, candidates: ranked } as unknown as Awaited<ReturnType<typeof recommendationService.generate>>));
 
     const res = await request(createApp())
       .post(`/api/meetups/${meetupId}/recommendations/from-places`)
