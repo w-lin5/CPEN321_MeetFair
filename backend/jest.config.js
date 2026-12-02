@@ -5,7 +5,7 @@ module.exports = {
   transform: {
     '^.+\\.ts$': [
       'ts-jest',
-      { tsconfig: { ...require('./tsconfig.json').compilerOptions, sourceMap: true } },
+      { tsconfig: '<rootDir>/tsconfig.test.json' },
     ],
   },
   roots: ['<rootDir>/src', '<rootDir>/tests'],
