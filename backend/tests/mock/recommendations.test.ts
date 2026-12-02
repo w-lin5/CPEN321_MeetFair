@@ -143,10 +143,11 @@ describe('Mocked: fairness-ranked recommendations end to end', () => {
       await gate;
       return origins.map(() => destinations.map(() => 600));
     });
-    const requests = [generate(meetup.id, a.id).then(result => result), generate(meetup.id, a.id).then(result => result)];
+    // then() sends each request now and resolves with its response.
+    const requests = [generate(meetup.id, a.id).then(), generate(meetup.id, a.id).then()];
     try { await waiting; } finally { release(); }
     const results = await Promise.all(requests);
-    expect(results.map(result => result.status).sort()).toEqual([201, 409]);
+    expect(results.map(result => Number(result.status)).sort()).toEqual([201, 409]);
     const rejected = results.find(result => result.status === 409);
     expect(rejected?.body).toEqual({ error: 'Recommendations can only be generated while the meetup is in SETUP' });
     const accepted = results.find(result => result.status === 201);

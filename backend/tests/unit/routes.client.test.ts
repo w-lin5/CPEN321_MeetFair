@@ -69,7 +69,7 @@ describe('Mocked: travelSeconds', () => {
       Array.from({ length: 10 }, () => DOWNTOWN),
     );
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock.mock.calls.map(call => JSON.parse(String(call[1]?.body)).origins.length)).toEqual([10, 5]);
+    expect(fetchMock.mock.calls.map(call => (JSON.parse(String(call[1]?.body)) as { origins: unknown[] }).origins.length)).toEqual([10, 5]);
     expect(result.flat().every(seconds => seconds === null)).toBe(true);
   });
 

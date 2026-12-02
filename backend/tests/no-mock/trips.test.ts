@@ -110,7 +110,7 @@ describe('Unmocked: PUT /api/meetups/:meetupId/trip/location', () => {
   // Expected: 200 with the latest point, then 400 with a validation error and no write.
   test('replaces the previous point and preserves it when the next update is invalid', async () => {
     const { meetup, member, auth, call } = await setup();
-    const sendPoint = (lat: number) => request(app).put(`/api/meetups/${meetup.id}/trip/location`)
+    const sendPoint = (lat: number): Test => request(app).put(`/api/meetups/${meetup.id}/trip/location`)
       .set('Authorization', auth(member.id)).send({ lat, lng: -123, accuracyM: 8 });
     expect((await call('start')).status).toBe(200);
     expect((await sendPoint(49)).status).toBe(200);

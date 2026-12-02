@@ -1,4 +1,4 @@
-import request from 'supertest';
+import request, { type Test } from 'supertest';
 import { createApp } from '../../src/app';
 import { TripModel } from '../../src/live-location/models';
 import { RecommendationModel } from '../../src/recommendation/models';
@@ -32,7 +32,7 @@ async function setup() {
   const events: unknown[] = [];
   setTransport((room, event, payload) => events.push({ room, event, payload }));
   return { organizer, member, group, meetup, trips, events,
-    settle: () => request(app).post(`/api/meetups/${meetup.id}/settle`).set('Authorization', bearer(organizer.id)),
+    settle: (): Test => request(app).post(`/api/meetups/${meetup.id}/settle`).set('Authorization', bearer(organizer.id)),
     assertNoCredits: async () => {
       expect(await FairCreditModel.countDocuments()).toBe(0);
       expect(await FairCreditEntryModel.countDocuments()).toBe(0);

@@ -55,7 +55,7 @@ beforeAll(async () => {
       jest.doMock('../../src/config', () => ({ env: { ...env, port: 0 } }));
       jest.doMock('../../src/db', () => ({ connectDb: async () => undefined, disconnectDb: async () => undefined }));
       jest.doMock('../../src/realtime/gateway', () => ({
-        attachRealtime: (listener: HttpsServer) => {
+        attachRealtime: (listener: HttpsServer): Server => {
           server = listener;
           ioServer = attachRealtime(listener);
           return ioServer;
@@ -78,7 +78,7 @@ beforeAll(async () => {
 }, 30_000);
 
 afterEach(async () => {
-  clients.splice(0).forEach(socket => socket.disconnect());
+  clients.splice(0).forEach(socket => { socket.disconnect(); });
   await clearDb();
 });
 

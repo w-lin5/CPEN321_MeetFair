@@ -46,7 +46,7 @@ function expiredToken(userId: string): string {
 }
 
 function protectedRequests(groupId: string, meetupId: string, includeProfile = true): Test[] {
-  return [
+  const requests: Test[] = [
     ...(includeProfile ? [request(app).get('/api/users/me/profile')] : []),
     request(app).get(`/api/groups/${groupId}`),
     request(app).get(`/api/groups/${groupId}/fairness`),
@@ -60,6 +60,7 @@ function protectedRequests(groupId: string, meetupId: string, includeProfile = t
     request(app).post(`/api/meetups/${meetupId}/finalize`).send({ placeId: PLACE_1 }),
     request(app).post(`/api/meetups/${meetupId}/calendar-event`).send({ accessToken: 'nfr-unused-token' }),
   ];
+  return requests;
 }
 
 describe('NFR SEC-2: verify session tokens before protected reads or changes', () => {

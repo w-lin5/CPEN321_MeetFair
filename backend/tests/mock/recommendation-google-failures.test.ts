@@ -1,4 +1,4 @@
-import request from 'supertest';
+import request, { type Test } from 'supertest';
 import { createApp } from '../../src/app';
 import { RecommendationModel } from '../../src/recommendation/models';
 import { setTransport } from '../../src/realtime/publisher';
@@ -43,7 +43,7 @@ async function setup(endpoint: string, scheduledAt = new Date(futureScheduledAt(
     meetupId: meetup.id,
     organizerId: organizer.id,
     groupId: group.id,
-    call: () => request(app).post(`/api/meetups/${meetup.id}/${endpoint}`).set('Authorization', bearer(organizer.id)),
+    call: (): Test => request(app).post(`/api/meetups/${meetup.id}/${endpoint}`).set('Authorization', bearer(organizer.id)),
     assertUnchanged: async () => {
       expect(await MeetupModel.findById(meetup.id).lean()).toEqual(before);
       expect(await RecommendationModel.countDocuments({ meetupId: meetup.id })).toBe(0);
@@ -118,7 +118,8 @@ describe.each(scenarios)('Mocked Google failures: $endpoint / $provider', scenar
         entered();
       });
     });
-    const pending = fixture.call().then(result => result);
+    // then() sends the request now and resolves with its response.
+    const pending = fixture.call().then();
     try {
       await fetching;
       expect(deadline).toHaveBeenCalledWith(10_000);

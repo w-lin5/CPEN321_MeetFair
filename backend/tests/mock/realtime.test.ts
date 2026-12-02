@@ -39,7 +39,7 @@ beforeAll(async () => {
     if (typeof auth === 'object' && auth !== null && 'privateJoinError' in auth) {
       const failure = auth.privateJoinError === 'error' ? new Error('adapter join failed') : 'adapter unavailable';
       const normalJoin = socket.join.bind(socket);
-      jest.spyOn(socket, 'join').mockImplementation(rooms =>
+      jest.spyOn(socket, 'join').mockImplementation((rooms): ReturnType<typeof normalJoin> =>
         rooms === `user:${socket.data.userId}` ? Promise.reject(failure) : normalJoin(rooms));
     }
     next();
@@ -115,7 +115,7 @@ describe('Mocked: meetup:join', () => {
     const otherUser = await createUserN(2);
     const first = await client({ token: signSessionToken(user.id) });
     const other = await client({ token: signSessionToken(otherUser.id) });
-    const disconnected = new Promise<void>(resolve => first.once('disconnect', () => resolve()));
+    const disconnected = new Promise<void>(resolve => { first.once('disconnect', () => resolve()); });
     publisher.revokeUser(user.id);
     await disconnected;
     expect(other.connected).toBe(true);

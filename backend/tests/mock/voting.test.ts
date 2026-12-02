@@ -1,4 +1,4 @@
-import request, { type Agent } from 'supertest';
+import request, { type Agent, type Test } from 'supertest';
 
 import { createApp } from '../../src/app';
 import { NotFound } from '../../src/common/errors';
@@ -136,7 +136,7 @@ describe('Mocked: POST /api/meetups/:meetupId/finalize', () => {
   test('Concurrent finalize', async () => {
     const { organizer, meetup } = await withLockedVote();
     await VoteModel.create({ meetupId: meetup.id, userId: organizer.id, placeId: PLACE_2, locked: true, weight: 1 });
-    const finalize = (placeId: string) => app().post(`/api/meetups/${meetup.id}/finalize`)
+    const finalize = (placeId: string): Test => app().post(`/api/meetups/${meetup.id}/finalize`)
       .set('Authorization', bearer(organizer.id)).send({ placeId });
     const events: { room: string; event: string; payload: unknown }[] = [];
     setTransport((room, event, payload) => events.push({ room, event, payload }));

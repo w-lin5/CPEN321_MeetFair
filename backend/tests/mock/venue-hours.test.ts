@@ -62,7 +62,11 @@ test('a closed restaurant is excluded before scoring and neither voting nor fina
   expect(generated.body.candidates.map((place: { placeId: string }) => place.placeId)).toEqual(['open-1', 'open-2', 'open-3']);
   expect(travel.mock.calls[0]?.[1]).toHaveLength(3);
   expect(await RecommendationModel.findOne({ meetupId: meetup.id }).lean()).toMatchObject({
-    candidates: generated.body.candidates.map((place: { placeId: string }) => expect.objectContaining({ placeId: place.placeId })),
+    candidates: [
+      expect.objectContaining({ placeId: 'open-1' }),
+      expect.objectContaining({ placeId: 'open-2' }),
+      expect.objectContaining({ placeId: 'open-3' }),
+    ],
   });
 
   for (const user of [organizer, member]) {

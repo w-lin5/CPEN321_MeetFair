@@ -1,4 +1,4 @@
-import request from 'supertest';
+import request, { type Test } from 'supertest';
 import { createApp } from '../../src/app';
 import { TripModel } from '../../src/live-location/models';
 import { MeetupModel, UserModel } from '../../src/users-groups/models';
@@ -22,7 +22,7 @@ async function setup() {
   const events: unknown[] = [];
   setTransport((_room, event, payload) => events.push({ event, payload }));
   return { organizer, viewer, group, meetup, events,
-    start: () => request(app).post(`/api/meetups/${meetup.id}/trip/start`).set('Authorization', bearer(organizer.id)),
+    start: (): Test => request(app).post(`/api/meetups/${meetup.id}/trip/start`).set('Authorization', bearer(organizer.id)),
   };
 }
 
@@ -102,7 +102,7 @@ describe.each(writeFailures)('Mocked: $route', ({ action }) => {
     const fixture = await setup();
     const path = `/api/meetups/${fixture.meetup.id}/trip`;
     const token = bearer(fixture.organizer.id);
-    const position = (lat: number) => request(app).put(`${path}/location`).set('Authorization', token)
+    const position = (lat: number): Test => request(app).put(`${path}/location`).set('Authorization', token)
       .send({ lat, lng: -123, accuracyM: 8 });
     expect((await fixture.start()).status).toBe(200);
     expect((await position(49)).status).toBe(200);
@@ -135,7 +135,7 @@ describe('Mocked: GET /api/meetups/:meetupId/trips', () => {
     expect((await request(app).put(`${path}/trip/location`).set('Authorization', bearer(fixture.organizer.id)).send(point)).status).toBe(200);
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
     jest.spyOn(TripModel, 'find').mockRejectedValueOnce(new Error('private storage error'));
-    const list = () => request(app).get(`${path}/trips`).set('Authorization', bearer(fixture.viewer.id));
+    const list = (): Test => request(app).get(`${path}/trips`).set('Authorization', bearer(fixture.viewer.id));
     const failure = await list();
     expect(failure.status).toBe(500);
     expect(failure.body).toEqual({ error: 'Internal Server Error' });

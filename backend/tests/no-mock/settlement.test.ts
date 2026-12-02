@@ -1,4 +1,4 @@
-import request from 'supertest';
+import request, { type Test } from 'supertest';
 import { createApp } from '../../src/app';
 import { TripModel } from '../../src/live-location/models';
 import { RecommendationModel } from '../../src/recommendation/models';
@@ -28,7 +28,7 @@ async function setup() {
     { userId: organizer.id, mode: 'TRANSIT', seconds: 1800, normalizedSeconds: 1800 },
     { userId: member.id, mode: 'TRANSIT', seconds: 600, normalizedSeconds: 600 },
   ] }] });
-  const settle = (id = organizer.id) => request(app).post(`/api/meetups/${meetup.id}/settle`).set('Authorization', bearer(id));
+  const settle = (id = organizer.id): Test => request(app).post(`/api/meetups/${meetup.id}/settle`).set('Authorization', bearer(id));
   return { organizer, member, outsider, group, meetup, settle };
 }
 
@@ -82,7 +82,7 @@ test('rejects future and unfinalized meetups, and active trips including paused 
 test('concurrent settlement requests apply each balance change once', async () => {
   const { organizer, group, settle } = await setup();
   const results = await Promise.all([settle(), settle(), settle()]);
-  expect(results.map(result => result.status)).toEqual([200, 200, 200]);
+  expect(results.map(result => Number(result.status))).toEqual([200, 200, 200]);
   expect(await FairCreditEntryModel.countDocuments()).toBe(2);
   expect(await fairCreditService.getBalance(organizer.id, group.id)).toBe(600);
 });
