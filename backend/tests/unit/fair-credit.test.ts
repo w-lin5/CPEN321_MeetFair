@@ -6,6 +6,8 @@ const HOUR = 3600;
 // Interface creditChanges / normalizedBurden (pure)
 describe('creditChanges', () => {
   // Input: three trips of 40, 25 and 10 minutes
+  // Expected status code: N/A (pure function, no HTTP request)
+  // Expected behavior: each delta is the member's burden minus the group average, so the deltas sum to 0
   // Expected output: expected burden is the 25-minute average; deltas +15, 0, -15 minutes (sum 0)
   test('Credits members who travelled more than average', () => {
     const changes = creditChanges([
@@ -22,6 +24,8 @@ describe('creditChanges', () => {
   });
 
   // Input: averages that are not whole seconds
+  // Expected status code: N/A (pure function, no HTTP request)
+  // Expected behavior: actual seconds, expected burden and delta are rounded to integers
   // Expected output: every duration is rounded to an integer second
   test('Rounds to whole seconds', () => {
     const changes = creditChanges([
@@ -34,12 +38,16 @@ describe('creditChanges', () => {
   });
 
   // Input: no trips
+  // Expected status code: N/A (pure function, no HTTP request)
+  // Expected behavior: no average is computed for an empty trip list
   // Expected output: no changes
   test('Empty settlement', () => {
     expect(creditChanges([])).toEqual([]);
   });
 
   // Input: one trip per mode
+  // Expected status code: N/A (pure function, no HTTP request)
+  // Expected behavior: the mode multiplier from tuning (1.0) is applied
   // Expected output: all multipliers are 1.0 for now, so the burden equals the raw time
   test.each(['WALK', 'TRANSIT', 'DRIVE'] as const)('%s is not reweighted yet', (mode) => {
     expect(normalizedBurden(600, mode)).toBe(600);
@@ -49,6 +57,8 @@ describe('creditChanges', () => {
 // Interface voteWeight (pure)
 describe('voteWeight', () => {
   // Input: Fair Credit of 0, 15 min, 30 min, 1 h, 2.5 h
+  // Expected status code: N/A (pure function, no HTTP request)
+  // Expected behavior: the weight grows linearly with Fair Credit, without steps
   // Expected output: 1, 1.05, 1.1, 1.2, 1.5 (continuous growth by 0.1 per 30 minutes)
   test('Grows continuously by 0.1 per 30 minutes of credit', () => {
     expect(voteWeight(0)).toBe(1);
@@ -59,6 +69,8 @@ describe('voteWeight', () => {
   });
 
   // Input: negative credit; very large credit
+  // Expected status code: N/A (pure function, no HTTP request)
+  // Expected behavior: out-of-range credit is clamped to the tuning bounds
   // Expected output: never below 1, never above 1.5
   test('Clamped to [1, 1.5]', () => {
     expect(voteWeight(-10 * HOUR)).toBe(1);

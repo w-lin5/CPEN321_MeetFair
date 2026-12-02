@@ -20,8 +20,9 @@ afterEach(() => {
 // Interface searchNearby (internal; used by the recommendation endpoints)
 describe('Mocked: searchNearby', () => {
   // Mocked behavior: Google Places returns two venues whose only date-specific hours start yesterday; one closes
-  //   tomorrow and the other closed yesterday
+  //                  tomorrow and the other closed yesterday
   // Input: a center, without place types or a time
+  // Expected status code: N/A (direct client call, no HTTP request to our API)
   // Expected behavior: one request for cafes; opening hours are checked against the current time
   // Expected output: only the venue that is open now
   test('searches for cafes that are open now when no types or time are given', async () => {
@@ -51,6 +52,7 @@ describe('Mocked: searchNearby', () => {
 describe('Mocked: travelSeconds', () => {
   // Mocked behavior: any request to Google fails the test
   // Input: no origins and one destination; two origins and no destinations
+  // Expected status code: N/A (direct client call, no HTTP request to our API)
   // Expected behavior: Google is not called for an empty matrix
   // Expected output: no rows; one empty row per origin
   test('returns an empty matrix without calling Google', async () => {

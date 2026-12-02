@@ -22,11 +22,11 @@ function quietConsole() {
 
 // Interface GET /api/users/me/profile
 describe('Mocked: GET /api/users/me/profile', () => {
+  // Mocked behavior: loading the Fair Credit balances rejects
   // Input: authenticated user in one group
   // Expected status code: 500
   // Expected behavior: the database error is reported without leaking details
   // Expected output: { error: "Internal Server Error" }
-  // Mocked behavior: loading the Fair Credit balances rejects
   test('Fair Credit lookup failure', async () => {
     quietConsole();
     const user = await createUserN(1);
@@ -41,10 +41,11 @@ describe('Mocked: GET /api/users/me/profile', () => {
     expect(res.body).toEqual({ error: 'Internal Server Error' });
   });
 
+  // Mocked behavior: groupService.listForUser resolves a group whose members list lacks the caller
   // Input: authenticated user
   // Expected status code: 200
+  // Expected behavior: the profile is still built; missing membership details fall back to defaults
   // Expected output: a group without the caller's membership entry is shown as role MEMBER with joinedAt null
-  // Mocked behavior: groupService.listForUser resolves a group whose members list lacks the caller
   test('Group without the caller membership entry', async () => {
     const user = await createUserN(1);
     const other = await createUserN(2);
@@ -62,9 +63,11 @@ describe('Mocked: GET /api/users/me/profile', () => {
 
 // Interface PUT /api/users/me/profile
 describe('Mocked: PUT /api/users/me/profile', () => {
+  // Mocked behavior: UserModel.findByIdAndUpdate rejects
   // Input: valid display name
   // Expected status code: 500
-  // Mocked behavior: UserModel.findByIdAndUpdate rejects
+  // Expected behavior: the display name is not changed and no stack or internal message is leaked
+  // Expected output: { error: "Internal Server Error" }
   test('Database failure while saving', async () => {
     quietConsole();
     const user = await createUserN(1);

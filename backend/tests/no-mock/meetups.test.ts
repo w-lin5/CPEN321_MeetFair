@@ -76,6 +76,7 @@ describe('Unmocked: POST /api/groups/:groupId/meetups', () => {
   // Input: title missing / blank / over the length limit, or scheduledAt missing / not an ISO date
   // Expected status code: 400
   // Expected behavior: nothing is stored
+  // Expected output: { error: "Invalid request", details: [<the matching title or scheduledAt message>] }
   test.each([
     [{ scheduledAt: futureScheduledAt() }, 'title must be a non-empty string of at most 100 characters'],
     [{ title: '   ', scheduledAt: futureScheduledAt() }, 'title must be a non-empty string of at most 100 characters'],
@@ -99,6 +100,7 @@ describe('Unmocked: POST /api/groups/:groupId/meetups', () => {
   // Input: caller is not in the group
   // Expected status code: 403
   // Expected behavior: nothing is stored
+  // Expected output: { error: "Not a member of this group" }
   test('Non-member', async () => {
     const { group } = await setupGroup();
     const outsider = await createUserN(3);
@@ -115,6 +117,8 @@ describe('Unmocked: POST /api/groups/:groupId/meetups', () => {
 
   // Input: group id that does not exist / is malformed
   // Expected status code: 404 / 400
+  // Expected behavior: nothing is stored
+  // Expected output: { error: "Group not found" } or a validation error for the malformed id
   test.each([[MISSING_ID, 404], ['abc', 400]])('Group id %s', async (groupId, status) => {
     const user = await createUserN(1);
 
@@ -128,6 +132,8 @@ describe('Unmocked: POST /api/groups/:groupId/meetups', () => {
 
   // Input: no Authorization header
   // Expected status code: 401
+  // Expected behavior: the request is rejected before the route runs; nothing is stored
+  // Expected output: { error: "Missing bearer token" }
   test('No token', async () => {
     const res = await request(createApp())
       .post(`/api/groups/${MISSING_ID}/meetups`)
@@ -142,6 +148,7 @@ describe('Unmocked: POST /api/groups/:groupId/meetups', () => {
 describe('Unmocked: GET /api/groups/:groupId/meetups', () => {
   // Input: a group with two meetups and another group with one
   // Expected status code: 200
+  // Expected behavior: meetups of other groups are not included
   // Expected output: only this group's meetups, latest scheduledAt first
   test('Lists the group\'s meetups, latest first', async () => {
     const { organizer, group } = await setupGroup();
@@ -160,6 +167,7 @@ describe('Unmocked: GET /api/groups/:groupId/meetups', () => {
 
   // Input: group without meetups
   // Expected status code: 200
+  // Expected behavior: a group without meetups is not an error
   // Expected output: []
   test('Empty list', async () => {
     const { organizer, group } = await setupGroup();
@@ -174,6 +182,8 @@ describe('Unmocked: GET /api/groups/:groupId/meetups', () => {
 
   // Input: caller is not in the group / group does not exist
   // Expected status code: 403 / 404
+  // Expected behavior: no meetups are returned
+  // Expected output: { error: "Not a member of this group" } and { error: "Group not found" }
   test('Non-member and unknown group', async () => {
     const { group } = await setupGroup();
     const outsider = await createUserN(3);
@@ -193,6 +203,7 @@ describe('Unmocked: GET /api/groups/:groupId/meetups', () => {
 describe('Unmocked: GET /api/meetups/:meetupId', () => {
   // Input: id of a meetup in the caller's group
   // Expected status code: 200
+  // Expected behavior: a member who is not the organizer can read the meetup
   // Expected output: the meetup
   test('Returns the meetup to any group member', async () => {
     const { organizer, member, group } = await setupGroup();
@@ -206,6 +217,8 @@ describe('Unmocked: GET /api/meetups/:meetupId', () => {
 
   // Input: caller belongs to a different group
   // Expected status code: 403
+  // Expected behavior: membership in some other group does not grant access
+  // Expected output: { error: "Not a member of this group" }
   test('Member of another group', async () => {
     const { organizer, group } = await setupGroup();
     const meetup = await createMeetup(group.id, organizer.id);
@@ -220,6 +233,8 @@ describe('Unmocked: GET /api/meetups/:meetupId', () => {
 
   // Input: meetup id that does not exist / is malformed
   // Expected status code: 404 / 400
+  // Expected behavior: no meetup data is returned
+  // Expected output: { error: "Meetup not found" } or a validation error for the malformed id
   test.each([[MISSING_ID, 404], ['abc', 400]])('Meetup id %s', async (meetupId, status) => {
     const user = await createUserN(1);
 
@@ -230,6 +245,8 @@ describe('Unmocked: GET /api/meetups/:meetupId', () => {
 
   // Input: no Authorization header
   // Expected status code: 401
+  // Expected behavior: the request is rejected before the route runs
+  // Expected output: { error: "Missing bearer token" }
   test('No token', async () => {
     const res = await request(createApp()).get(`/api/meetups/${MISSING_ID}`);
 
@@ -266,6 +283,7 @@ describe('Unmocked: PUT /api/meetups/:meetupId/participation', () => {
   // Input: the same member submits twice with different data
   // Expected status code: 200 both times
   // Expected behavior: the second submission replaces the first; no duplicate entry
+  // Expected output: meetup with one participant entry: startLocation { lat: 49.28, lng: -123.12, label: "" }, travelMode WALK, preferences []
   test('Resubmitting replaces the entry', async () => {
     const { member, group } = await setupGroup();
     const meetup = await createMeetup(group.id, member.id);
@@ -289,6 +307,7 @@ describe('Unmocked: PUT /api/meetups/:meetupId/participation', () => {
   // Input: the same member submits identical data twice
   // Expected status code: 200 both times
   // Expected behavior: an unchanged entry is still treated as a replace, not as a conflict
+  // Expected output: meetup with one participant entry
   test('Identical resubmission is accepted', async () => {
     const { member, group } = await setupGroup();
     const meetup = await createMeetup(group.id, member.id);
@@ -307,6 +326,7 @@ describe('Unmocked: PUT /api/meetups/:meetupId/participation', () => {
   // Input: two members submit entries
   // Expected status code: 200 both times
   // Expected behavior: each keeps their own entry
+  // Expected output: meetup whose participants are the organizer and the member, in that order
   test('Entries are per member', async () => {
     const { organizer, member, group } = await setupGroup();
     const meetup = await createMeetup(group.id, organizer.id);
@@ -326,6 +346,7 @@ describe('Unmocked: PUT /api/meetups/:meetupId/participation', () => {
   //        preferences, over-long label, missing or non-object startLocation, missing travelMode)
   // Expected status code: 400
   // Expected behavior: nothing is stored
+  // Expected output: { error: "Invalid request", details: [<the matching field message>] }
   test.each([
     [{ ...PARTICIPATION, startLocation: { lat: 91, lng: 0 } }, 'lat must be a number between -90 and 90'],
     [{ ...PARTICIPATION, startLocation: { lat: 0, lng: -181 } }, 'lng must be a number between -180 and 180'],
@@ -383,6 +404,8 @@ describe('Unmocked: PUT /api/meetups/:meetupId/participation', () => {
 
   // Input: caller is not in the meetup's group
   // Expected status code: 403
+  // Expected behavior: no entry is stored
+  // Expected output: { error: "Not a member of this group" }
   test('Non-member', async () => {
     const { organizer, group } = await setupGroup();
     const meetup = await createMeetup(group.id, organizer.id);
@@ -399,6 +422,8 @@ describe('Unmocked: PUT /api/meetups/:meetupId/participation', () => {
 
   // Input: meetup id that does not exist
   // Expected status code: 404
+  // Expected behavior: nothing is stored
+  // Expected output: { error: "Meetup not found" }
   test('Unknown meetup', async () => {
     const user = await createUserN(1);
 
@@ -413,6 +438,8 @@ describe('Unmocked: PUT /api/meetups/:meetupId/participation', () => {
 
   // Input: no Authorization header
   // Expected status code: 401
+  // Expected behavior: the request is rejected before the route runs
+  // Expected output: { error: "Missing bearer token" }
   test('No token', async () => {
     const res = await request(createApp()).put(`/api/meetups/${MISSING_ID}/participation`).send(PARTICIPATION);
 

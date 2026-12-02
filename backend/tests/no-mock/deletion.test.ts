@@ -57,7 +57,7 @@ describe('Unmocked: DELETE /api/meetups/:meetupId', () => {
   // Input: meetup organizer deletes their meetup in each status; the meetup has a recommendation, a locked vote and a settled Fair Credit entry
   // Expected status code: 204; then 404 for the member's GET and for a second delete
   // Expected behavior: meetup, recommendation and votes are removed; the group, the Fair Credit entry and the balance (30) are kept;
-  //   "meetup:deleted" is published to the meetup room, "group:meetup-deleted" to each of the 2 group members, and the meetup room is closed
+  //                    "meetup:deleted" is published to the meetup room, "group:meetup-deleted" to each of the 2 group members, and the meetup room is closed
   // Expected output: None
   test.each(['SETUP', 'VOTING', 'FINALIZED', 'SETTLED'] as const)('deletes meetup in %s and preserves booked Fair Credit', async status => {
     const { organizer, member, group, meetup } = await setup(status);
@@ -103,7 +103,7 @@ describe('Unmocked: DELETE /api/groups/:groupId', () => {
   // Input: group organizer deletes a group with meetups in every status; the member also organizes another group with its own meetup
   // Expected status code: 204; then 404 when joining with the deleted group's invite code
   // Expected behavior: the group, its meetups, their recommendations and votes, and the group's Fair Credit balances and entries are removed;
-  //   the other group's meetup, recommendation and vote are kept
+  //                    the other group's meetup, recommendation and vote are kept
   // Expected output: None
   test('deletes group and all statuses of meetups, leaving other groups intact', async () => {
     const { organizer, member, group, meetup } = await setup();

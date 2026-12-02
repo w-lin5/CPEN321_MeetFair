@@ -32,6 +32,11 @@ async function setup() {
   return { organizer, member, outsider, group, meetup, settle };
 }
 
+// Interface POST /api/meetups/:meetupId/settle
+// Input: organizer settles a past FINALIZED meetup where the organizer has a tracked 7800 s trip and the member only a 600 s saved estimate; then settles again and the member tries to start a trip
+// Expected status code: 200, 200, then 409 for the trip start
+// Expected behavior: tracked and estimated commutes are recorded with their source; balances move by +/-3600 s; the organizer's next vote weight becomes 1.2; a repeat settle changes nothing
+// Expected output: the meetup with status SETTLED; { error: "The meetup must have a finalized destination" } for the trip start
 test('settles tracked and estimated commutes, updates history and next vote weights, and marks SETTLED', async () => {
   const { organizer, member, group, meetup, settle } = await setup();
   await TripModel.create({ meetupId: meetup.id, userId: organizer.id, travelMode: 'TRANSIT',
@@ -53,6 +58,11 @@ test('settles tracked and estimated commutes, updates history and next vote weig
   expectApiError(await request(app).post(`/api/meetups/${meetup.id}/trip/start`).set('Authorization', bearer(member.id)), 409, 'The meetup must have a finalized destination');
 });
 
+// Interface POST /api/meetups/:meetupId/settle
+// Input: settle with no token, by a non-organizer member, and by an outsider
+// Expected status code: 401, 403, 403
+// Expected behavior: the meetup is unchanged and no snapshot, ledger row or balance is written
+// Expected output: { error: "Missing bearer token" }, { error: "Only the meetup organizer can settle Fair Credit" }, { error: "Not a member of this group" }
 test('requires authentication, group membership and organizer role', async () => {
   const { meetup, member, outsider, settle } = await setup();
   const before = await MeetupModel.findById(meetup.id).lean().orFail();
@@ -65,6 +75,11 @@ test('requires authentication, group membership and organizer role', async () =>
   expect(await FairCreditModel.countDocuments()).toBe(0);
 });
 
+// Interface POST /api/meetups/:meetupId/settle
+// Input: organizer settles a meetup scheduled in the future, then one in VOTING, then a FINALIZED one with a paused active trip
+// Expected status code: 409 each time
+// Expected behavior: no snapshot or balance is written
+// Expected output: { error: "Fair Credit can be settled after the meetup time arrives" }, { error: "The meetup must have a finalized destination" }, { error: "Wait for all started trips to arrive before settling Fair Credit" }
 test('rejects future and unfinalized meetups, and active trips including paused sharing', async () => {
   const { meetup, member, settle } = await setup();
   await MeetupModel.updateOne({ _id: meetup.id }, { $set: { scheduledAt: new Date(Date.now() + 60000) } });
@@ -79,6 +94,11 @@ test('rejects future and unfinalized meetups, and active trips including paused 
   expect(await FairCreditModel.countDocuments()).toBe(0);
 });
 
+// Interface POST /api/meetups/:meetupId/settle
+// Input: three settle requests from the organizer sent at the same time
+// Expected status code: 200 for all three
+// Expected behavior: only 2 ledger rows are written and the organizer's balance moves once
+// Expected output: the SETTLED meetup; organizer balance 600
 test('concurrent settlement requests apply each balance change once', async () => {
   const { organizer, group, settle } = await setup();
   const results = await Promise.all([settle(), settle(), settle()]);
@@ -87,6 +107,11 @@ test('concurrent settlement requests apply each balance change once', async () =
   expect(await fairCreditService.getBalance(organizer.id, group.id)).toBe(600);
 });
 
+// Interface POST /api/meetups/:meetupId/settle, POST /api/groups/:groupId/leave
+// Input: the organizer has arrived; the member has an active trip (sharing or paused), so settle is blocked; the member leaves the group, tries to arrive, and the organizer settles twice
+// Expected status code: 409, 204 for leave, 403 for arrive, then 200 and 200
+// Expected behavior: leaving cancels the member's trip without inventing an arrival; settlement uses the member's 600 s estimate and the organizer's tracked 1800 s; the repeat settles nothing new
+// Expected output: { error: "Wait for all started trips to arrive before settling Fair Credit" }; then ledger rows ESTIMATED 600 s (member) and TRACKED 1800 s (organizer)
 test.each([true, false])('leaving with an active trip (sharing=%s) permits settlement using an estimate, not a false arrival', async sharing => {
   const { organizer, member, group, meetup, settle } = await setup();
   const arrivedAt = new Date();
@@ -115,6 +140,11 @@ test.each([true, false])('leaving with an active trip (sharing=%s) permits settl
   expect(await FairCreditEntryModel.countDocuments({ meetupId: meetup.id })).toBe(2);
 });
 
+// Interface POST /api/meetups/:meetupId/settle
+// Input: a departed member still has a legacy ACTIVE trip and the organizer has an ACTIVE trip; organizer settles, arrives, and settles again
+// Expected status code: 409, 200 for arrive, then 200
+// Expected behavior: the departed member's trip is cancelled, but settlement still waits for the current member's trip
+// Expected output: { error: "Wait for all started trips to arrive before settling Fair Credit" }; then the SETTLED meetup
 test('settlement repairs legacy active trips of departed members but still waits for current members', async () => {
   const { organizer, member, group, meetup, settle } = await setup();
   await TripModel.create({ meetupId: meetup.id, userId: member.id, travelMode: 'TRANSIT',
@@ -131,6 +161,11 @@ test('settlement repairs legacy active trips of departed members but still waits
   expect((await settle()).status).toBe(200);
 });
 
+// Interface POST /api/meetups/:meetupId/settle
+// Input: organizer settles a meetup with an arrived trip of 86401 s
+// Expected status code: 400
+// Expected behavior: no snapshot or balance is written, so the meetup is not frozen
+// Expected output: { error: "A commute duration is invalid or exceeds one day" }
 test('rejects invalid commute durations without freezing the meetup', async () => {
   const { organizer, meetup, settle } = await setup();
   await TripModel.create({ meetupId: meetup.id, userId: organizer.id, travelMode: 'TRANSIT',
@@ -140,6 +175,12 @@ test('rejects invalid commute durations without freezing the meetup', async () =
   expect(await FairCreditModel.countDocuments()).toBe(0);
 });
 
+// Interface POST /api/meetups/:meetupId/settle
+// Mocked behavior: MeetupModel.findOneAndUpdate rejects once with a temporary database failure
+// Input: organizer settles, then retries
+// Expected status code: 500, then 200
+// Expected behavior: credits are applied once by the first attempt; the retry finishes the status change without applying them again
+// Expected output: { error: "Internal Server Error" }; then the SETTLED meetup with organizer balance still 600 and 2 ledger rows
 test('retries after a failed final state update without applying credits again', async () => {
   const { organizer, group, settle } = await setup();
   const update = jest.spyOn(MeetupModel, 'findOneAndUpdate').mockRejectedValueOnce(new Error('temporary database failure'));
@@ -154,6 +195,12 @@ test('retries after a failed final state update without applying credits again',
   expect(await FairCreditEntryModel.countDocuments()).toBe(2);
 });
 
+// Interface POST /api/meetups/:meetupId/settle
+// Mocked behavior: the third FairCreditModel.updateOne call throws, after the first member's balance is written
+// Input: organizer settles, then retries
+// Expected status code: 500, then 200
+// Expected behavior: the retry applies only the missing second balance
+// Expected output: { error: "Internal Server Error" }; then balances 600 (organizer) and -600 (member)
 test('resumes a partial balance update without double counting the first member', async () => {
   const { organizer, member, group, settle } = await setup();
   const original = FairCreditModel.updateOne.bind(FairCreditModel);
@@ -175,6 +222,12 @@ test('resumes a partial balance update without double counting the first member'
   expect(await fairCreditService.getBalance(member.id, group.id)).toBe(-600);
 });
 
+// Interface POST /api/meetups/:meetupId/settle
+// Mocked behavior: routesClient.travelSeconds resolves once with 2400 s and 1200 s
+// Input: organizer settles a meetup whose recommendation (with saved estimates) was removed and nobody tracked a trip
+// Expected status code: 200
+// Expected behavior: the estimates are requested once and both ledger rows are marked ESTIMATED
+// Expected output: the SETTLED meetup; organizer balance 600
 test('older recommendations fetch missing estimates and mark them as estimated', async () => {
   const { organizer, meetup, group, settle } = await setup();
   await RecommendationModel.deleteMany({ meetupId: meetup.id });
@@ -189,6 +242,12 @@ test('older recommendations fetch missing estimates and mark them as estimated',
   }
 });
 
+// Interface POST /api/meetups/:meetupId/settle
+// Mocked behavior: routesClient.travelSeconds resolves once with no route (null) for the organizer
+// Input: organizer settles a meetup without saved estimates or tracked trips
+// Expected status code: 409
+// Expected behavior: the meetup stays FINALIZED and no snapshot or balance is written
+// Expected output: { error: "A participant has no usable travel estimate; ask them to complete a tracked trip" }
 test('unreachable fallback leaves the meetup finalized with no credit changes', async () => {
   const { meetup, settle } = await setup();
   await RecommendationModel.deleteMany({ meetupId: meetup.id });

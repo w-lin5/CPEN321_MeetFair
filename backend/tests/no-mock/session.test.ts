@@ -19,6 +19,7 @@ function forge(payload: unknown, secret: string = env.jwtSecret, header: unknown
 // Interface: signSessionToken / verifySessionToken
 describe('Unmocked: session token', () => {
   // Input: token signed for USER_ID, verified immediately
+  // Expected status code: N/A (function call, no HTTP request)
   // Expected behavior: subject is recovered
   // Expected output: USER_ID
   test('Round trip returns the user id', () => {
@@ -26,7 +27,9 @@ describe('Unmocked: session token', () => {
   });
 
   // Input: payload re-encoded with another subject, original signature kept
+  // Expected status code: N/A (function call; Unauthorized maps to 401)
   // Expected behavior: signature check fails
+  // Expected output: throws Unauthorized
   test('Tampered payload is rejected', () => {
     const [header, , signature] = signSessionToken(USER_ID).split('.');
     const forgedPayload = b64({ sub: 'attacker', exp: Math.floor(T0 / tuning.msPerSecond) + 1e6 });
@@ -35,7 +38,9 @@ describe('Unmocked: session token', () => {
   });
 
   // Input: correctly shaped token signed with a different secret
+  // Expected status code: N/A (function call; Unauthorized maps to 401)
   // Expected behavior: rejected
+  // Expected output: throws Unauthorized
   test('Wrong signing secret is rejected', () => {
     const token = forge({ sub: USER_ID, exp: Math.floor(Date.now() / tuning.msPerSecond) + 60 }, 'other-secret');
 
@@ -43,7 +48,9 @@ describe('Unmocked: session token', () => {
   });
 
   // Input: validly signed token with an unexpected header (alg confusion)
+  // Expected status code: N/A (function call; Unauthorized maps to 401)
   // Expected behavior: rejected
+  // Expected output: throws Unauthorized
   test('Unexpected header is rejected', () => {
     const token = forge({ sub: USER_ID, exp: Math.floor(Date.now() / tuning.msPerSecond) + 60 }, env.jwtSecret, {
       alg: 'none',
@@ -54,13 +61,17 @@ describe('Unmocked: session token', () => {
   });
 
   // Input: wrong segment counts and empty string
+  // Expected status code: N/A (function call; Unauthorized maps to 401)
   // Expected behavior: rejected
+  // Expected output: throws Unauthorized
   test.each(['', 'abc', 'a.b', 'a.b.c.d'])('Malformed token %j is rejected', (token) => {
     expect(() => verifySessionToken(token)).toThrow(Unauthorized);
   });
 
   // Input: validly signed tokens whose claims are malformed
+  // Expected status code: N/A (function call; Unauthorized maps to 401)
   // Expected behavior: rejected
+  // Expected output: throws Unauthorized
   test.each([
     ['null payload', null],
     ['non-object payload', 5],

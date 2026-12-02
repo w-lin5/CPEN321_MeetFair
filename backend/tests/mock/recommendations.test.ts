@@ -43,10 +43,11 @@ function generate(meetupId: string, userId: string): Test {
 
 // Interface POST /api/meetups/:meetupId/recommendations/from-places
 describe('Mocked: POST /api/meetups/:meetupId/recommendations/from-places', () => {
+  // Mocked behavior: RecommendationModel.create rejects
   // Input: organizer of a SETUP meetup
   // Expected status code: 500
   // Expected behavior: the claimed VOTING status is rolled back to SETUP
-  // Mocked behavior: RecommendationModel.create rejects
+  // Expected output: { error: "Internal Server Error" }
   test('Database failure while saving rolls the meetup back to SETUP', async () => {
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
     const { organizer, meetup } = await setup();
@@ -60,10 +61,11 @@ describe('Mocked: POST /api/meetups/:meetupId/recommendations/from-places', () =
     expect((await MeetupModel.findById(meetup.id).orFail()).status).toBe('SETUP');
   });
 
+  // Mocked behavior: RecommendationModel.create rejects with a duplicate-key error
   // Input: organizer of a SETUP meetup
   // Expected status code: 409
   // Expected behavior: rolled back to SETUP
-  // Mocked behavior: RecommendationModel.create rejects with a duplicate-key error
+  // Expected output: { error: "This meetup already has recommendations" }
   test('Duplicate recommendation', async () => {
     const { organizer, meetup } = await setup();
     jest.spyOn(RecommendationModel, 'create')
@@ -80,10 +82,11 @@ describe('Mocked: POST /api/meetups/:meetupId/recommendations/from-places', () =
 
 // Interface GET /api/meetups/:meetupId/recommendations
 describe('Mocked: GET /api/meetups/:meetupId/recommendations', () => {
+  // Mocked behavior: RecommendationModel.findOne rejects
   // Input: member of a meetup whose recommendations were generated
   // Expected status code: 500
+  // Expected behavior: the failure is handled and no stack or internal message is leaked
   // Expected output: { error: "Internal Server Error" } (no internals leaked)
-  // Mocked behavior: RecommendationModel.findOne rejects
   test('Database failure while loading recommendations', async () => {
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
     const { organizer, meetup } = await setup();
@@ -125,9 +128,11 @@ async function setupThreeMembers() {
 
 // Interface POST /api/meetups/:meetupId/recommendations/from-places, GET /api/meetups/:meetupId/recommendations
 describe('Mocked: fairness-ranked recommendations end to end', () => {
-  // Input: two organizer requests begin while SETUP; both wait at the Routes boundary.
-  // Mock: release both successful route responses together after both requests arrive.
-  // Expected: one 201, one exact 409; one stored recommendation and one pair of success events.
+  // Mocked behavior: routesClient.travelSeconds holds both requests until both arrive, then returns 600 s for every pair; places as in SPREAD_PLACES
+  // Input: two organizer generate requests sent at the same time while the meetup is in SETUP
+  // Expected status code: 201 for one request and 409 for the other
+  // Expected behavior: one recommendation is stored, the meetup moves to VOTING, and "recommendations:ready" and "meetup:status" are published once
+  // Expected output: the stored recommendation for the 201; { error: "Recommendations can only be generated while the meetup is in SETUP" } for the 409
   test('concurrent HTTP generations persist and announce exactly one winner', async () => {
     const { a, meetup } = await setupThreeMembers();
     const events: { room: string; event: string; payload: unknown }[] = [];
@@ -191,6 +196,7 @@ describe('Mocked: fairness-ranked recommendations end to end', () => {
   // Mocked behavior: as above, but member c has 5 hours of Fair Credit in the group
   // Input: organizer a generates
   // Expected status code: 201
+  // Expected behavior: the fairness score favours the member with more Fair Credit; the meetup moves to VOTING
   // Expected output: near-c (shortest for c) moves up to second place
   test('a member with more Fair Credit gets a place closer to them', async () => {
     const { a, c, group, meetup } = await setupThreeMembers();

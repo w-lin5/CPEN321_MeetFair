@@ -12,6 +12,7 @@ afterEach(() => jest.restoreAllMocks());
 describe('Mocked: session token expiry', () => {
   // Mocked behavior: Date.now returns T0 while signing, then T0 + TTL - 1 ms while verifying
   // Input: token verified 1 ms before the TTL elapses (i.e., "app reopened days later")
+  // Expected status code: N/A (function call, no HTTP request)
   // Expected behavior: still valid, so the user stays signed in
   // Expected output: USER_ID
   test('Valid until just before expiry', () => {
@@ -24,7 +25,9 @@ describe('Mocked: session token expiry', () => {
 
   // Mocked behavior: Date.now returns T0 while signing, then T0 + TTL while verifying
   // Input: token verified exactly at the TTL
+  // Expected status code: N/A (function call; Unauthorized maps to 401)
   // Expected behavior: rejected with Unauthorized
+  // Expected output: throws Unauthorized
   test('Rejected at expiry', () => {
     const now = jest.spyOn(Date, 'now').mockReturnValue(T0);
     const token = signSessionToken(USER_ID);

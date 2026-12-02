@@ -29,7 +29,7 @@ async function setup() {
 // Interface POST /api/meetups/:meetupId/trip/start
 describe('Unmocked: POST /api/meetups/:meetupId/trip/start', () => {
   // Input: group member without participation starts a trip; participant starts before the meetup time; participant starts
-  //   after the meetup is moved back to VOTING
+  //        after the meetup is moved back to VOTING
   // Expected status code: 403; 409; 409
   // Expected behavior: every start request is rejected
   // Expected output: None
@@ -63,12 +63,12 @@ describe('Unmocked: POST /api/meetups/:meetupId/trip/start', () => {
 // Interface POST /api/meetups/:meetupId/trip/arrive
 describe('Unmocked: POST /api/meetups/:meetupId/trip/arrive', () => {
   // Input: two concurrent trip starts; a location update with a spoofed userId; a group member lists trips; arrival with a
-  //   client-sent actualSeconds after the trip started 125 s ago; a second arrival; a start and a location update after arrival
+  //        client-sent actualSeconds after the trip started 125 s ago; a second arrival; a start and a location update after arrival
   // Expected status code: 200, 200 for the starts; 200 for the location; 200 for the arrival; 409 for the late start and location
   // Expected behavior: a single trip is stored with one server-set startedAt; the location is saved for the caller, not the spoofed
-  //   user; the duration is computed by the server (client value ignored); arrival is idempotent and clears the location
+  //                    user; the duration is computed by the server (client value ignored); arrival is idempotent and clears the location
   // Expected output: trip list shows the member sharing their location; arrived trip
-  //   { status: "ARRIVED", sharing: false, location: null, source: "TRACKED", actualSeconds: 125-129 } with an unchanged arrivedAt on repeat
+  //                  { status: "ARRIVED", sharing: false, location: null, source: "TRACKED", actualSeconds: 125-129 } with an unchanged arrivedAt on repeat
   test('server times one trip, accepts latest positions, and clears location on idempotent arrival', async () => {
     const { meetup, member, viewer, auth, call } = await setup();
     const starts = await Promise.all([call('start'), call('start')]);
@@ -105,9 +105,12 @@ describe('Unmocked: POST /api/meetups/:meetupId/trip/arrive', () => {
   });
 });
 
+// Interface PUT /api/meetups/:meetupId/trip/location
 describe('Unmocked: PUT /api/meetups/:meetupId/trip/location', () => {
-  // Input: a sharing member submits a second point, then an out-of-range latitude.
-  // Expected: 200 with the latest point, then 400 with a validation error and no write.
+  // Input: a sharing member sends a point, then a second point, then a point with an out-of-range latitude (100)
+  // Expected status code: 200, 200, then 400
+  // Expected behavior: the second point replaces the first in the single trip document; the invalid update writes nothing
+  // Expected output: the trip with location { lat: 49.1, lng: -123, accuracyM: 8 }; then { error: "Invalid request", details: [a lat message] }
   test('replaces the previous point and preserves it when the next update is invalid', async () => {
     const { meetup, member, auth, call } = await setup();
     const sendPoint = (lat: number): Test => request(app).put(`/api/meetups/${meetup.id}/trip/location`)
@@ -127,9 +130,10 @@ describe('Unmocked: PUT /api/meetups/:meetupId/trip/location', () => {
 
 // Interface POST /api/meetups/:meetupId/trip/stop
 describe('Unmocked: POST /api/meetups/:meetupId/trip/stop', () => {
-  // Input: sharing participant with a stored point pauses, a group member lists trips, then the participant resumes.
-  // Expected: 204 for stop, 200 with a paused trip and no visible point for list, 200 for resume.
-  // DB location is cleared and the original start time is retained.
+  // Input: a sharing participant with a stored point pauses, a group member lists trips, then the participant resumes
+  // Expected status code: 204 for stop, 200 for the list, 200 for resume
+  // Expected behavior: the stored location is cleared while the trip stays ACTIVE; resuming keeps the original start time
+  // Expected output: list shows the trip with sharing false and location null; resume returns the original startedAt
   test('pause clears the shared point from storage and member views while preserving the timer', async () => {
     const { meetup, member, viewer, auth, call } = await setup();
     const started = await call('start');
@@ -184,6 +188,10 @@ describe('Unmocked: POST /api/groups/:groupId/leave', () => {
     expectApiError(await request(app).get(`/api/meetups/${meetup.id}/trips`).set('Authorization', auth(member.id)), 403, 'Not a member of this group');
   });
 
+  // Input: a member starts a trip, leaves the group, rejoins with the invite code, then starts and arrives
+  // Expected status code: 200, 204, 200, then 409 for start and for arrive
+  // Expected behavior: the trip cancelled by leaving stays cancelled
+  // Expected output: { error: "This trip was cancelled when you left the group" }
   test('rejoining does not resume or mark arrival on a cancelled trip', async () => {
     const { group, member, auth, call } = await setup();
     expect((await call('start')).status).toBe(200);
@@ -196,6 +204,11 @@ describe('Unmocked: POST /api/groups/:groupId/leave', () => {
     }
   });
 
+  // Mocked behavior: TripModel.updateOne first lets the member's leave request finish (membership revoked, trips cleaned), then runs the original write
+  // Input: a member starts a trip while leaving the group at the same time
+  // Expected status code: 403 for start (204 for the leave)
+  // Expected behavior: no orphan ACTIVE trip remains; the trip is CANCELLED without location or duration
+  // Expected output: { error: "Not a member of this group" }
   test('a start racing after leave cleanup cannot leave an orphan active trip', async () => {
     const { group, meetup, member, auth, call } = await setup();
     const original = TripModel.updateOne.bind(TripModel);

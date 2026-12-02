@@ -18,10 +18,11 @@ afterAll(stopDb);
 
 // Interface GET /api/groups/:groupId/fairness
 describe('Mocked: GET /api/groups/:groupId/fairness', () => {
+  // Mocked behavior: loading the ledger throws
   // Input: member of the group
   // Expected status code: 500
+  // Expected behavior: the failure is handled and no stack or internal message is leaked
   // Expected output: { error: "Internal Server Error" }
-  // Mocked behavior: loading the ledger throws
   test('Ledger query failure', async () => {
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
     const user = await createUserN(1);
@@ -36,10 +37,11 @@ describe('Mocked: GET /api/groups/:groupId/fairness', () => {
     expect(res.body).toEqual({ error: 'Internal Server Error' });
   });
 
+  // Mocked behavior: userService.findByIds resolves only the caller
   // Input: member of a group with a second member
   // Expected status code: 200
-  // Expected output: a member whose user record cannot be found is listed with name null
-  // Mocked behavior: userService.findByIds resolves only the caller
+  // Expected behavior: the fairness view is still returned with every member listed
+  // Expected output: { members: [{ userId, name: "User 1", balance: 0 }, { userId, name: null, balance: 0 }], ledger }
   test('Member without a user record', async () => {
     const user = await createUserN(1);
     const grace = await createUserN(2);
@@ -74,6 +76,11 @@ describe('Mocked: fairCreditService.settleMeetup', () => {
     return { ada, grace, group, meetup, trips };
   }
 
+  // Mocked behavior: none (real MongoDB); the meetup document is deleted directly through MeetupModel
+  // Input: a settled two-member meetup (10 and 20 minute walks) whose meetup document is then deleted
+  // Expected status code: N/A (direct service call, no HTTP request)
+  // Expected behavior: the stored ledger rows are unchanged and balances stay at -300 / 300
+  // Expected output: getGroupFairness returns 2 ledger entries with meetupTitle and placeName null
   test('deleting a settled meetup preserves ledger values and renders missing historical names as null', async () => {
     const { ada, group, meetup, trips } = await setup();
     await fairCreditService.settleMeetup(group.id, meetup.id, trips);
@@ -86,6 +93,11 @@ describe('Mocked: fairCreditService.settleMeetup', () => {
     expect(history.members.map(member => member.balance)).toEqual([-300, 300]);
   });
 
+  // Mocked behavior: FairCreditEntryModel.updateOne rejects once with null, a string, {} or { code: 123 }
+  // Input: a resumed settlement (resume = true) of a valid two-member meetup
+  // Expected status code: N/A (direct service call, no HTTP request)
+  // Expected behavior: the same failure value is rethrown; no ledger row and no balance is written
+  // Expected output: rejects with the mocked failure value
   test.each([null, 'connection lost', {}, { code: 123 }])('a resume ledger write failure propagates without applying balances: %p', async failure => {
     const { group, meetup, trips } = await setup();
     jest.spyOn(FairCreditEntryModel, 'updateOne').mockRejectedValueOnce(failure);
@@ -94,6 +106,11 @@ describe('Mocked: fairCreditService.settleMeetup', () => {
     expect(await FairCreditModel.countDocuments()).toBe(0);
   });
 
+  // Mocked behavior: the first FairCreditEntryModel (ledger) or FairCreditModel (balance) updateOne really writes, then throws a duplicate-key (11000) error
+  // Input: a resumed settlement of a valid two-member meetup, run twice
+  // Expected status code: N/A (direct service call, no HTTP request)
+  // Expected behavior: the duplicate key is treated as already written; a second resume applies nothing twice
+  // Expected output: None (resolves); 2 ledger rows and balances -300 / 300 after both runs
   test.each(['ledger', 'balance'] as const)('a committed %s insert followed by a duplicate-key response is safe to resume', async stage => {
     const { ada, grace, group, meetup, trips } = await setup();
     const model = stage === 'ledger' ? FairCreditEntryModel : FairCreditModel;
@@ -128,6 +145,11 @@ describe('Mocked: fairCreditService.settleMeetup', () => {
     expect(await fairCreditService.getBalance(ada.id, group.id)).toBe(-300);
   });
 
+  // Mocked behavior: FairCreditModel.updateOne rejects once with null, a string, {} or { code: 123 }
+  // Input: a resumed settlement of a valid two-member meetup, then a retry
+  // Expected status code: N/A (direct service call, no HTTP request)
+  // Expected behavior: the first call rethrows and keeps the 2 ledger rows; the retry applies the balances once
+  // Expected output: rejects with the mocked failure value, then resolves with the second member's balance at 300
   test.each([null, 'connection lost', {}, { code: 123 }])('a non-duplicate balance failure preserves the ledger for retry: %p', async failure => {
     const { grace, group, meetup, trips } = await setup();
     jest.spyOn(FairCreditModel, 'updateOne').mockRejectedValueOnce(failure);
@@ -139,9 +161,11 @@ describe('Mocked: fairCreditService.settleMeetup', () => {
     expect(await fairCreditService.getBalance(grace.id, group.id)).toBe(300);
   });
 
-  // Input: valid settlement
-  // Expected behavior: rejects and no balance moves when the ledger cannot be written
   // Mocked behavior: FairCreditEntryModel.insertMany rejects
+  // Input: valid settlement
+  // Expected status code: N/A (direct service call, no HTTP request)
+  // Expected behavior: rejects and no balance moves when the ledger cannot be written
+  // Expected output: rejects with "db down"
   test('Ledger write failure leaves balances untouched', async () => {
     const { group, meetup, trips } = await setup();
     jest.spyOn(FairCreditEntryModel, 'insertMany').mockRejectedValue(new Error('db down') as never);
@@ -150,10 +174,12 @@ describe('Mocked: fairCreditService.settleMeetup', () => {
     expect(await FairCreditModel.countDocuments()).toBe(0);
   });
 
+  // Mocked behavior: FairCreditModel.updateOne rejects while initializing a balance
   // Input: valid settlement
+  // Expected status code: N/A (direct service call; a repeat settlement is a 409 Conflict)
   // Expected behavior: the error propagates; the ledger rows already written still record what is owed,
   //                    and the meetup cannot be settled a second time
-  // Mocked behavior: FairCreditModel.updateOne rejects while initializing a balance
+  // Expected output: rejects with "db down", then a retry rejects with { status: 409, message: "This meetup is already settled" }
   test('Balance write failure', async () => {
     const { group, meetup, trips } = await setup();
     const writeBalance = jest.spyOn(FairCreditModel, 'updateOne').mockRejectedValue(new Error('db down') as never);
@@ -168,9 +194,11 @@ describe('Mocked: fairCreditService.settleMeetup', () => {
     });
   });
 
-  // Input: a stored legacy snapshot without commute provenance.
-  // Expected: real credit calculations preserve its members/durations; unknown provenance
-  // is conservatively recorded as ESTIMATED, and retry cannot apply the balance twice.
+  // Mocked behavior: none (real MongoDB); a legacy settlement snapshot without trip sources is inserted directly
+  // Input: a stored legacy snapshot without commute provenance, settled twice with resume = true
+  // Expected status code: N/A (direct service call, no HTTP request)
+  // Expected behavior: real credit calculations keep the snapshot's members and durations; the unknown source is recorded as ESTIMATED and the retry cannot apply the balance twice
+  // Expected output: 2 ledger rows (600 s and 1200 s, both ESTIMATED) and the first member's balance at -300
   test('Legacy snapshot without source records estimated provenance without inventing participants', async () => {
     const { ada, group, meetup, trips } = await setup();
     await SettlementModel.collection.insertOne({ meetupId: meetup._id, groupId: group._id,

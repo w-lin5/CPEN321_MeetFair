@@ -88,6 +88,11 @@ async function setup() {
 
 // Interface: "meetup:join" event
 describe('Mocked: meetup:join', () => {
+  // Mocked behavior: socket.join rejects for the user's private room with Error("adapter join failed") or the string "adapter unavailable"
+  // Input: an authenticated client connects
+  // Expected status code: N/A (socket.io connection, no HTTP status)
+  // Expected behavior: the failure is caught (no unhandled rejection) and the socket is not in its user:<id> room
+  // Expected output: console.error("Socket handler failed:", "adapter join failed" or "unknown")
   test.each(['error', 'primitive'])('a private-room adapter failure is caught and logged: %s', async kind => {
     const { user } = await setup();
     const log = jest.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -97,6 +102,11 @@ describe('Mocked: meetup:join', () => {
     expect(ioServer.sockets.sockets.get(socketId(connected))?.rooms.has(`user:${user.id}`)).toBe(false);
   });
 
+  // Mocked behavior: the second meetupService.getForMember call first removes the member from the group, then runs for real
+  // Input: a group member emits meetup:join for their meetup
+  // Expected status code: N/A (socket.io event; result is the acknowledgement)
+  // Expected behavior: the socket is not left in the meetup:<id> room
+  // Expected output: ack { ok: false, error: "Not a member of this group" }
   test('membership revoked during room join removes the unauthorized subscription', async () => {
     const { meetup } = await setup();
     const member = await createUserN(2);
@@ -111,6 +121,11 @@ describe('Mocked: meetup:join', () => {
     expect(ioServer.sockets.sockets.get(socketId(connected))?.rooms.has(`meetup:${meetup.id}`)).toBe(false);
   });
 
+  // Mocked behavior: none beyond the shared test middleware; publisher.revokeUser is called directly
+  // Input: two users connected; the first user's access is revoked
+  // Expected status code: N/A (socket.io connection, no HTTP status)
+  // Expected behavior: only the revoked user's socket is disconnected; the other socket stays connected on the server
+  // Expected output: a "disconnect" event on the revoked user's socket only
   test('revoking one user disconnects their socket but preserves another user\'s connection', async () => {
     const { user } = await setup();
     const otherUser = await createUserN(2);
@@ -122,9 +137,11 @@ describe('Mocked: meetup:join', () => {
     expect(other.connected).toBe(true);
     expect(ioServer.sockets.sockets.has(socketId(other))).toBe(true);
   });
-  // Input: group member joins their meetup's room
-  // Expected output: ack { ok: false, error: "Internal Server Error" } (the internal message is not exposed)
   // Mocked behavior: meetupService.getForMember rejects with an unexpected error
+  // Input: group member joins their meetup's room
+  // Expected status code: N/A (socket.io event; result is the acknowledgement)
+  // Expected behavior: the failure is caught in the handler and the client does not join the room
+  // Expected output: ack { ok: false, error: "Internal Server Error" } (the internal message is not exposed)
   test('Unexpected failure hides the error message', async () => {
     const { user, meetup } = await setup();
     jest.spyOn(meetupService, 'getForMember').mockRejectedValue(new Error('db down'));
@@ -133,9 +150,11 @@ describe('Mocked: meetup:join', () => {
     expect(await join(socket, meetup.id)).toEqual({ ok: false, error: 'Internal Server Error' });
   });
 
-  // Input: group member joins their meetup's room
-  // Expected output: ack { ok: false, error: "Internal Server Error" }; the socket is not trusted without a user id
   // Mocked behavior: an extra middleware clears the socket's authenticated user id after the handshake
+  // Input: group member joins their meetup's room
+  // Expected status code: N/A (socket.io event; result is the acknowledgement)
+  // Expected behavior: the join is refused and the client does not join the room
+  // Expected output: ack { ok: false, error: "Internal Server Error" }; the socket is not trusted without a user id
   test('Socket without an authenticated user id is rejected', async () => {
     const { user, meetup } = await setup();
     const socket = await client({ token: signSessionToken(user.id), dropIdentity: true });

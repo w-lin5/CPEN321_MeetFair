@@ -25,10 +25,11 @@ function duplicateKeyError() {
 
 // Interface POST /api/groups
 describe('Mocked: POST /api/groups', () => {
+  // Mocked behavior: GroupModel.create rejects once with a duplicate-key error, then runs for real
   // Input: { name: "Crew" }
   // Expected status code: 201
   // Expected behavior: a colliding invite code is regenerated; the group is created on the second attempt
-  // Mocked behavior: GroupModel.create rejects once with a duplicate-key error, then runs for real
+  // Expected output: the created group with its invite code
   test('Retries after an invite code collision', async () => {
     const user = await createUserN(1);
     const create = jest.spyOn(GroupModel, 'create').mockRejectedValueOnce(duplicateKeyError() as never);
@@ -40,11 +41,11 @@ describe('Mocked: POST /api/groups', () => {
     expect(await GroupModel.countDocuments()).toBe(1);
   });
 
+  // Mocked behavior: GroupModel.create always rejects with a duplicate-key error
   // Input: { name: "Crew" }
   // Expected status code: 500
   // Expected behavior: gives up after the configured number of attempts; no group stored
   // Expected output: { error: "Internal Server Error" }
-  // Mocked behavior: GroupModel.create always rejects with a duplicate-key error
   test('Gives up when every invite code collides', async () => {
     quietConsole();
     const user = await createUserN(1);
@@ -57,11 +58,11 @@ describe('Mocked: POST /api/groups', () => {
     expect(create).toHaveBeenCalledTimes(tuning.inviteCodeMaxAttempts);
   });
 
+  // Mocked behavior: GroupModel.create rejects with a generic error
   // Input: { name: "Crew" }
   // Expected status code: 500
   // Expected behavior: a failure that is not a duplicate key is not retried
   // Expected output: { error: "Internal Server Error" }
-  // Mocked behavior: GroupModel.create rejects with a generic error
   test('Database failure is not retried', async () => {
     quietConsole();
     const user = await createUserN(1);
@@ -77,10 +78,11 @@ describe('Mocked: POST /api/groups', () => {
 
 // Interface GET /api/groups
 describe('Mocked: GET /api/groups', () => {
+  // Mocked behavior: GroupModel.find(...).sort rejects
   // Input: valid token
   // Expected status code: 500
+  // Expected behavior: the failure is handled and no stack or internal message is leaked
   // Expected output: { error: "Internal Server Error" }
-  // Mocked behavior: GroupModel.find(...).sort rejects
   test('Database failure', async () => {
     quietConsole();
     const user = await createUserN(1);
@@ -97,10 +99,11 @@ describe('Mocked: GET /api/groups', () => {
 
 // Interface GET /api/groups/:groupId
 describe('Mocked: GET /api/groups/:groupId', () => {
+  // Mocked behavior: GroupModel.findById rejects
   // Input: id of a group the caller belongs to
   // Expected status code: 500
+  // Expected behavior: the failure is handled and no stack or internal message is leaked
   // Expected output: { error: "Internal Server Error" }
-  // Mocked behavior: GroupModel.findById rejects
   test('Group lookup failure', async () => {
     quietConsole();
     const user = await createUserN(1);
@@ -113,10 +116,11 @@ describe('Mocked: GET /api/groups/:groupId', () => {
     expect(res.body).toEqual({ error: 'Internal Server Error' });
   });
 
+  // Mocked behavior: UserModel.find rejects
   // Input: id of a group the caller belongs to
   // Expected status code: 500
   // Expected behavior: no partial group is returned when member names cannot be loaded
-  // Mocked behavior: UserModel.find rejects
+  // Expected output: { error: "Internal Server Error" }
   test('Member name lookup failure', async () => {
     quietConsole();
     const user = await createUserN(1);
@@ -129,10 +133,11 @@ describe('Mocked: GET /api/groups/:groupId', () => {
     expect(res.body).toEqual({ error: 'Internal Server Error' });
   });
 
+  // Mocked behavior: UserModel.find resolves no users
   // Input: id of a group whose member's user document is gone
   // Expected status code: 200
   // Expected behavior: the member is still listed, with a null name
-  // Mocked behavior: UserModel.find resolves no users
+  // Expected output: group detail whose members list the organizer with name null and role ORGANIZER
   test('Member without a user document has a null name', async () => {
     const user = await createUserN(1);
     const group = await createGroup(user.id);
@@ -147,10 +152,11 @@ describe('Mocked: GET /api/groups/:groupId', () => {
 
 // Interface POST /api/groups/join
 describe('Mocked: POST /api/groups/join', () => {
+  // Mocked behavior: GroupModel.findOne rejects
   // Input: valid invite code
   // Expected status code: 500
+  // Expected behavior: the failure is handled; the user is not added to any group
   // Expected output: { error: "Internal Server Error" }
-  // Mocked behavior: GroupModel.findOne rejects
   test('Code lookup failure', async () => {
     quietConsole();
     const user = await createUserN(1);
@@ -165,10 +171,11 @@ describe('Mocked: POST /api/groups/join', () => {
     expect(res.body).toEqual({ error: 'Internal Server Error' });
   });
 
+  // Mocked behavior: GroupModel.updateOne reports that nothing was modified
   // Input: valid invite code from a user who is not yet a member
   // Expected status code: 409
   // Expected behavior: if another request added the user between lookup and update, the join reports a conflict
-  // Mocked behavior: GroupModel.updateOne reports that nothing was modified
+  // Expected output: { error: "Already a member of this group" }
   test('Lost race with a concurrent join', async () => {
     const organizer = await createUserN(1);
     const joiner = await createUserN(2);
@@ -184,10 +191,11 @@ describe('Mocked: POST /api/groups/join', () => {
     expect(res.body).toEqual({ error: 'Already a member of this group' });
   });
 
+  // Mocked behavior: GroupModel.updateOne rejects
   // Input: valid invite code
   // Expected status code: 500
   // Expected behavior: the user is not added
-  // Mocked behavior: GroupModel.updateOne rejects
+  // Expected output: { error: "Internal Server Error" }
   test('Update failure', async () => {
     quietConsole();
     const organizer = await createUserN(1);

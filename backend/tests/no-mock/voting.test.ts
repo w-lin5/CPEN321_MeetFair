@@ -93,6 +93,7 @@ describe('Unmocked: PUT /api/meetups/:meetupId/vote', () => {
   // Input: participant changes their pick, then sends the same pick again
   // Expected status code: 200 each time
   // Expected behavior: the single vote is updated; the unchanged resend publishes nothing
+  // Expected output: the caller's vote with placeId PLACE_3 both times
   test('Changing a vote updates the existing vote', async () => {
     const { ada, meetup } = await setup();
     await vote(meetup.id, ada.id, PLACE_1);
@@ -109,6 +110,8 @@ describe('Unmocked: PUT /api/meetups/:meetupId/vote', () => {
 
   // Input: placeId that is not a candidate; missing placeId; malformed meetup id
   // Expected status code: 400
+  // Expected behavior: no vote is stored and no vote:updated event is published
+  // Expected output: { error, details? } describing the invalid input
   test.each([
     ['unknown place', 'place-9', undefined],
     ['missing placeId', undefined, undefined],
@@ -123,6 +126,7 @@ describe('Unmocked: PUT /api/meetups/:meetupId/vote', () => {
   // Input: participant whose vote is already locked
   // Expected status code: 409
   // Expected behavior: the locked vote is unchanged
+  // Expected output: { error: "Your vote is locked" }
   test('Locked vote cannot change', async () => {
     const { ada, meetup } = await setup();
     await vote(meetup.id, ada.id, PLACE_1);
@@ -141,6 +145,8 @@ describe('Unmocked: PUT /api/meetups/:meetupId/vote', () => {
 
   // Input: meetup still in SETUP
   // Expected status code: 409
+  // Expected behavior: no vote is stored while the meetup is in SETUP
+  // Expected output: { error } explaining that the meetup is not in VOTING
   test('Voting not open', async () => {
     const { organizer, group } = await setup();
     const meetup = await createMeetup(group.id, organizer.id);
@@ -150,6 +156,8 @@ describe('Unmocked: PUT /api/meetups/:meetupId/vote', () => {
 
   // Input: group member who is not a participant; outsider; missing meetup
   // Expected status code: 403; 403; 404
+  // Expected behavior: no vote is stored
+  // Expected output: { error } (participant-only, group-membership and not-found messages)
   test('Non-participant, outsider and missing meetup', async () => {
     const { bystander, meetup } = await setup();
     const outsider = await createUserN(9);
@@ -161,6 +169,8 @@ describe('Unmocked: PUT /api/meetups/:meetupId/vote', () => {
 
   // Input: no Authorization header
   // Expected status code: 401
+  // Expected behavior: the request is rejected before the route runs
+  // Expected output: { error: "Missing bearer token" }
   test('Unauthenticated', async () => {
     expect((await app().put(`/api/meetups/${MISSING_ID}/vote`).send({ placeId: PLACE_1 })).status).toBe(401);
   });
@@ -184,8 +194,10 @@ describe('Unmocked: POST /api/meetups/:meetupId/vote/lock', () => {
     expect(published[0]?.payload).toMatchObject({ lockedCount: 1, totalWeight: 1 });
   });
 
-  // Input: participant without a vote; then locking twice
-  // Expected: 404 with no stored vote; 200 on first lock; 409 and no change on retry
+  // Input: participant without a vote locks; then votes, locks, and locks again
+  // Expected status code: 404, then 200 (vote), 200 (lock), 409 (second lock)
+  // Expected behavior: nothing is stored or published by the first lock; the retry leaves the locked vote unchanged; 2 events are published in total
+  // Expected output: { error: "Vote for a candidate before locking" }; then the locked vote; then { error: "Your vote is already locked" }
   test('No vote, then already locked', async () => {
     const { ada, meetup } = await setup();
 
@@ -207,6 +219,8 @@ describe('Unmocked: POST /api/meetups/:meetupId/vote/lock', () => {
 
   // Input: meetup still in SETUP; non-participant
   // Expected status code: 409; 403
+  // Expected behavior: no vote is locked
+  // Expected output: { error } explaining that voting is not open; { error } for the non-participant
   test('Voting not open and non-participant', async () => {
     const { organizer, bystander, group, meetup } = await setup();
     const setupMeetup = await createMeetup(group.id, organizer.id);
@@ -220,6 +234,7 @@ describe('Unmocked: POST /api/meetups/:meetupId/vote/lock', () => {
 describe('Unmocked: GET /api/meetups/:meetupId/votes', () => {
   // Input: one locked and one unlocked vote, requested by a member who has not voted
   // Expected status code: 200
+  // Expected behavior: only locked votes add weight; every pick counts toward voteCount
   // Expected output: tally per candidate (locked weight, share, all picks) and the caller's vote (null)
   test('Returns the tally and the caller vote', async () => {
     const { ada, grace, bystander, meetup } = await setup();
@@ -245,6 +260,7 @@ describe('Unmocked: GET /api/meetups/:meetupId/votes', () => {
 
   // Input: a locked vote stored without a weight snapshot, requested by a member
   // Expected status code: 200
+  // Expected behavior: a missing weight snapshot is treated as 0 rather than failing
   // Expected output: the vote counts as a pick and as locked, but adds no weight
   test('Locked vote without a weight adds no weight', async () => {
     const { ada, bystander, meetup } = await setup();
@@ -258,6 +274,8 @@ describe('Unmocked: GET /api/meetups/:meetupId/votes', () => {
   });
 
   // Input: participant who voted
+  // Expected status code: 200
+  // Expected behavior: the tally is personalized with the caller's own vote
   // Expected output: myVote is their vote
   test('Includes the caller vote', async () => {
     const { ada, meetup } = await setup();
@@ -270,6 +288,8 @@ describe('Unmocked: GET /api/meetups/:meetupId/votes', () => {
 
   // Input: outsider; meetup without recommendations
   // Expected status code: 403; 404
+  // Expected behavior: no tally is returned
+  // Expected output: { error: "Not a member of this group" }; { error } saying there are no recommendations yet
   test('Outsider and no recommendations', async () => {
     const { organizer, group, meetup } = await setup();
     const outsider = await createUserN(9);
@@ -308,6 +328,7 @@ describe('Unmocked: POST /api/meetups/:meetupId/finalize', () => {
 
   // Input: equal totals; one side has the single heaviest voter
   // Expected status code: 200
+  // Expected behavior: with equal totals, the candidate with the single heaviest locked voter wins; the meetup is FINALIZED
   // Expected output: that side wins
   test('Tie broken by highest individual weight', async () => {
     const { organizer, ada, grace, meetup } = await setup();
@@ -322,6 +343,8 @@ describe('Unmocked: POST /api/meetups/:meetupId/finalize', () => {
 
   // Input: unbreakable tie, then the organizer picks a non-tied and a tied candidate
   // Expected status code: 409, 409, then 200
+  // Expected behavior: the organizer must name one of the tied candidates; a non-tied pick is refused
+  // Expected output: { error } for both 409s; then the FINALIZED meetup with winner PLACE_2
   test('Unbreakable tie needs a manual pick', async () => {
     const { organizer, ada, meetup } = await setup();
     await lockedVote(meetup.id, ada.id, PLACE_1, 1);
@@ -336,6 +359,8 @@ describe('Unmocked: POST /api/meetups/:meetupId/finalize', () => {
 
   // Input: no locked votes, without and with a manual pick
   // Expected status code: 409, then 200
+  // Expected behavior: unlocked picks do not decide a winner; the organizer's pick does
+  // Expected output: { error } for the 409; then the FINALIZED meetup with winner PLACE_3
   test('No locked votes require a manual pick', async () => {
     const { organizer, ada, meetup } = await setup();
     await vote(meetup.id, ada.id, PLACE_1);
@@ -344,8 +369,10 @@ describe('Unmocked: POST /api/meetups/:meetupId/finalize', () => {
     expect((await finalize(meetup.id, organizer.id, { placeId: PLACE_3 })).body.winner.placeId).toBe(PLACE_3);
   });
 
-  // Input: clear winner, but the organizer names a different one; then a place that is not a candidate
-  // Expected: 409 and 400 with specific errors. Neither request finalizes or publishes.
+  // Input: a clear winner exists but the organizer names a different candidate; then a place that is not a candidate
+  // Expected status code: 409, then 400
+  // Expected behavior: neither request finalizes the meetup or publishes an event
+  // Expected output: { error: "A winner can only be picked manually to break a tie" }; { error: "placeId is not one of this meetup's candidates" }
   test('Rejects invalid manual picks', async () => {
     const { organizer, ada, meetup } = await setup();
     await lockedVote(meetup.id, ada.id, PLACE_1, 1);
@@ -363,8 +390,10 @@ describe('Unmocked: POST /api/meetups/:meetupId/finalize', () => {
     expect(published).toEqual([]);
   });
 
-  // Input: participant who is not the organizer; then finalizing twice
-  // Expected: 403, then 200 and 409. Only the successful request saves and publishes the winner.
+  // Input: a participant who is not the organizer finalizes; then the organizer finalizes twice
+  // Expected status code: 403, then 200 and 409
+  // Expected behavior: only the successful request saves the winner and publishes one event
+  // Expected output: { error: "Only the meetup organizer can finalize" }; the FINALIZED meetup with winner PLACE_1; { error: "Only a meetup in VOTING can be finalized" }
   test('Only the organizer, only once', async () => {
     const { organizer, ada, meetup } = await setup();
     await lockedVote(meetup.id, ada.id, PLACE_1, 1);

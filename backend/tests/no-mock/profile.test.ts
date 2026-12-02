@@ -40,6 +40,7 @@ function settle(groupId: string, meetupId: string, trips: [string, number][]) {
 describe('Unmocked: GET /api/users/me/profile', () => {
   // Input: user in two groups with two settled meetups in one of them
   // Expected status code: 200
+  // Expected behavior: the user has no custom display name, so the Google name is shown; balances come from the group's Fair Credit records
   // Expected output: account info, both groups with role, and per-group Fair Credit in seconds (0 when none)
   test('Returns account info, groups and Fair Credit', async () => {
     const { ada, grace, groupA, groupB, meetupA, meetupA2 } = await setup();
@@ -64,6 +65,8 @@ describe('Unmocked: GET /api/users/me/profile', () => {
   });
 
   // Input: member (not organizer) of one group, while another user has credit in the same group
+  // Expected status code: 200
+  // Expected behavior: another user's groups and credit are not shown
   // Expected output: only their own group and only their own credit
   test('Credit and groups are per user', async () => {
     const { ada, grace, groupA, meetupA } = await setup();
@@ -78,6 +81,8 @@ describe('Unmocked: GET /api/users/me/profile', () => {
 
   // Input: token for a user that no longer exists / no token
   // Expected status code: 404 / 401
+  // Expected behavior: no profile data is returned
+  // Expected output: { error: "User not found" } and { error: "Missing bearer token" }
   test('Missing user and unauthenticated', async () => {
     const app = createApp();
 
@@ -91,6 +96,7 @@ describe('Unmocked: PUT /api/users/me/profile', () => {
   // Input: a new display name, then null
   // Expected status code: 200 both times
   // Expected behavior: the custom name is stored (trimmed), then cleared back to the Google name
+  // Expected output: profile with displayName "Ada L." and hasCustomDisplayName true; then displayName "User 1" and hasCustomDisplayName false
   test('Sets and clears the display name', async () => {
     const { ada } = await setup();
     const app = createApp();
@@ -107,6 +113,7 @@ describe('Unmocked: PUT /api/users/me/profile', () => {
   // Input: missing displayName, blank, too long, wrong type
   // Expected status code: 400
   // Expected behavior: nothing changes
+  // Expected output: { error: "Invalid request", details: ["displayName must be a non-empty string of at most 60 characters"] }
   test.each([[{}], [{ displayName: '   ' }], [{ displayName: 'x'.repeat(61) }], [{ displayName: 42 }]])(
     'Invalid body %j',
     async (body) => {
@@ -121,6 +128,8 @@ describe('Unmocked: PUT /api/users/me/profile', () => {
 
   // Input: valid body for a user that no longer exists
   // Expected status code: 404
+  // Expected behavior: no user document is created
+  // Expected output: { error: "User not found" }
   test('Missing user', async () => {
     const res = await request(createApp())
       .put('/api/users/me/profile')
@@ -132,7 +141,9 @@ describe('Unmocked: PUT /api/users/me/profile', () => {
   });
 
   // Input: custom display name, then the user signs in with Google again
+  // Expected status code: N/A (direct service calls, no HTTP request)
   // Expected behavior: sign-in refreshes the Google name but keeps the custom display name
+  // Expected output: user with name "Ada Lovelace" and displayName "Ada L."
   test('Google sign-in does not overwrite the custom name', async () => {
     const user = await UserModel.create({ googleSub: GOOGLE_PROFILE.sub, email: 'old@example.com', name: 'Old Name' });
     await profileService.updateProfile(String(user.id), { displayName: 'Ada L.' });
@@ -144,7 +155,9 @@ describe('Unmocked: PUT /api/users/me/profile', () => {
   });
 
   // Input: custom display name, then another member opens the group
+  // Expected status code: 200
   // Expected behavior: group members see the custom name
+  // Expected output: group detail whose member names are "Amazing Grace" and "User 1"
   test('Group detail shows the custom name', async () => {
     const { ada, grace, groupA } = await setup();
     await profileService.updateProfile(grace.id, { displayName: 'Amazing Grace' });

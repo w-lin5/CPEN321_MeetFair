@@ -11,6 +11,7 @@ afterAll(stopDb);
 // Interface userService.findByIds
 describe('Unmocked: userService.findByIds', () => {
   // Input: ids of two existing users and one unknown id
+  // Expected status code: N/A (direct service call, no HTTP request)
   // Expected behavior: only the existing users are returned
   // Expected output: array with exactly the two users
   test('Returns the users whose ids are listed', async () => {
@@ -24,6 +25,8 @@ describe('Unmocked: userService.findByIds', () => {
   });
 
   // Input: empty id list
+  // Expected status code: N/A (direct service call, no HTTP request)
+  // Expected behavior: existing users are not returned when no ids are asked for
   // Expected output: empty array
   test('Empty list returns nothing', async () => {
     await createUser();

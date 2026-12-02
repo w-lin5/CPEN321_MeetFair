@@ -76,10 +76,13 @@ const scenarios = [
   { endpoint: 'recommendations/from-places', provider: 'Routes', requests: 2, message: 'Unable to estimate travel times. Please try again later.' },
 ] as const;
 
+// Interface POST /api/meetups/:meetupId/places/search, POST /api/meetups/:meetupId/recommendations/from-places
 describe.each(scenarios)('Mocked Google failures: $endpoint / $provider', scenario => {
-  // Input: organizer requests preview/generation for a valid SETUP meetup.
-  // Mock: Google Places or Routes responds with 403, 429 or 500 and sensitive details.
-  // Expected: exact safe 502 error, no persisted changes, votes or success events.
+  // Mocked behavior: global fetch: Google Places (or Routes, after a successful Places call) responds with HTTP 403, 429 or 500 and an error body containing a secret
+  // Input: organizer previews places or generates recommendations for a valid SETUP meetup
+  // Expected status code: 502
+  // Expected behavior: the secret is not echoed; Google is called the expected number of times; meetup, recommendations, votes and events are unchanged
+  // Expected output: { error: "Unable to retrieve nearby places. Please try again later." } or { error: "Unable to estimate travel times. Please try again later." }
   test.each([403, 429, 500])('sanitizes Google HTTP %i and preserves all meetup state', async status => {
     const fixture = await setup(scenario.endpoint);
     const fetchMock = jest.spyOn(globalThis, 'fetch').mockImplementation(url => {
@@ -97,10 +100,11 @@ describe.each(scenarios)('Mocked Google failures: $endpoint / $provider', scenar
     await fixture.assertUnchanged();
   });
 
-  // Mock only the deadline signal; actual client fetch observes its abort event.
-  // Trigger the timeout deterministically after fetch starts, with no 10-second sleep,
-  // frozen wall clock or fake MongoDB/network timers.
-  // Expected: the 10-second deadline is wired into fetch, safe 502, unchanged DB/events.
+  // Mocked behavior: AbortSignal.timeout returns a controllable signal; fetch waits until that signal aborts with a TimeoutError (no real 10-second sleep, fake clock or fake timers)
+  // Input: organizer previews places or generates recommendations for a valid SETUP meetup, and the deadline fires while Google is being called
+  // Expected status code: 502
+  // Expected behavior: the 10-second deadline is passed to fetch; the abort is reported safely; meetup, recommendations, votes and events are unchanged
+  // Expected output: { error: "Unable to retrieve nearby places. Please try again later." } or { error: "Unable to estimate travel times. Please try again later." }
   test('handles an aborted Google deadline without starting voting or leaking details', async () => {
     const fixture = await setup(scenario.endpoint);
     const controller = new AbortController();
@@ -138,9 +142,13 @@ describe.each(scenarios)('Mocked Google failures: $endpoint / $provider', scenar
   });
 });
 
+// Interface POST /api/meetups/:meetupId/places/search
 describe('Mocked: POST /api/meetups/:meetupId/places/search (provider data)', () => {
-  // Input: valid meetup preview. Mock: Google omits places for an empty result.
-  // Expected: 200 with an empty list and an explanation, without opening voting or saving candidates.
+  // Mocked behavior: Google Places responds with {} (no places field) for an empty result
+  // Input: organizer previews places for a valid SETUP meetup
+  // Expected status code: 200
+  // Expected behavior: voting is not opened and no candidates are saved
+  // Expected output: { candidates: [], message: "No nearby places could be confirmed open at the meetup time." }
   test('treats an omitted places field as an empty search', async () => {
     const fixture = await setup('places/search');
     googleResponses(Response.json({}));
@@ -150,9 +158,11 @@ describe('Mocked: POST /api/meetups/:meetupId/places/search (provider data)', ()
     await fixture.assertUnchanged();
   });
 
-  // Input: a meetup two days from now at noon UTC. Mock: weekly hours, a dated closure,
-  // incomplete opening-hours records, and invalid candidate data from Google Places.
-  // Expected: 200 with only the two confirmed-open, valid candidates and no state changes.
+  // Mocked behavior: Google Places returns weekly hours, a dated closure, a dated special opening, incomplete opening-hours records, invalid addresses and a duplicate venue
+  // Input: organizer previews places for a meetup two days from now at noon UTC
+  // Expected status code: 200
+  // Expected behavior: the current (date-specific) hours override weekly hours; invalid or duplicate entries are dropped; nothing is saved
+  // Expected output: { candidates: [the weekly-open venue, the specially opened venue], message: null }
   test('filters a mixed provider response using the scheduled time and current-hours override', async () => {
     const scheduledAt = new Date(Date.now() + 2 * 86_400_000);
     scheduledAt.setUTCHours(12, 0, 0, 0);
@@ -182,9 +192,11 @@ describe('Mocked: POST /api/meetups/:meetupId/places/search (provider data)', ()
     await fixture.assertUnchanged();
   });
 
-  // Input: a Sunday meetup at 00:30 in the venue timezone. Mock: Saturday-night
-  // schedules with two closing times, plus a venue with an unsupported timezone.
-  // Expected: 200 with the venue open until 01:00 only, and unchanged meetup state.
+  // Mocked behavior: Google Places returns venues open from Saturday 22:00 until Sunday 01:00 or 00:30, plus a venue with an unsupported timezone
+  // Input: organizer previews places for a meetup on a Sunday at 00:30 in the venue timezone
+  // Expected status code: 200
+  // Expected behavior: the overnight period wraps across the week boundary; a venue closing at the meetup time or with an unknown timezone is excluded; meetup state is unchanged
+  // Expected output: { candidates: [the venue open until 01:00], message: null }
   test('keeps an overnight venue open across the week boundary until its closing time', async () => {
     const scheduledAt = new Date(Date.now() + 86_400_000);
     scheduledAt.setUTCDate(scheduledAt.getUTCDate() + (7 - scheduledAt.getUTCDay()) % 7);
@@ -220,7 +232,7 @@ describe('Mocked: POST /api/meetups/:meetupId/places/search (provider data)', ()
   });
 
   // Mocked behavior: Google Places returns an always-open venue without address or types, after seven always-open
-  //   entries that are each invalid in one way (not an object, identity, name, location or coordinates)
+  //                  entries that are each invalid in one way (not an object, identity, name, location or coordinates)
   // Input: organizer previews places for a SETUP meetup
   // Expected status code: 200
   // Expected behavior: invalid entries are dropped without failing the search; nothing is saved or broadcast
@@ -248,7 +260,7 @@ describe('Mocked: POST /api/meetups/:meetupId/places/search (provider data)', ()
   });
 
   // Mocked behavior: Google Places returns venues whose status, timezone or weekly hours do not confirm they are open,
-  //   and one venue open from 00:00 to 01:00 on Sundays (Google omits the zero-valued day and hour)
+  //                  and one venue open from 00:00 to 01:00 on Sundays (Google omits the zero-valued day and hour)
   // Input: organizer previews places for a meetup on a Sunday at 00:30 in the venues' timezone
   // Expected status code: 200
   // Expected behavior: omitted zeros are read as Sunday midnight; every unconfirmed venue is excluded; nothing is saved
@@ -275,7 +287,7 @@ describe('Mocked: POST /api/meetups/:meetupId/places/search (provider data)', ()
   });
 
   // Mocked behavior: every venue has 24-hour weekly hours, but all except one also have malformed date-specific hours
-  //   (such as February 31 or hour 24) that would include the meetup if their invalid fields were accepted or ignored
+  //                  (such as February 31 or hour 24) that would include the meetup if their invalid fields were accepted or ignored
   // Input: organizer previews places for a meetup two days from now at noon in the venues' timezone
   // Expected status code: 200
   // Expected behavior: malformed date-specific hours exclude the venue, with no fallback to its weekly hours; nothing is saved
@@ -305,7 +317,7 @@ describe('Mocked: POST /api/meetups/:meetupId/places/search (provider data)', ()
   });
 
   // Mocked behavior: Google Places returns venues without weekly hours. One has the always-open marker in its
-  //   date-specific hours; two close at 23:59, but Google marks only one of those times as truncated by its 7-day window
+  //                  date-specific hours; two close at 23:59, but Google marks only one of those times as truncated by its 7-day window
   // Input: organizer previews places for a meetup two days from now at 23:59:30 in the venues' timezone
   // Expected status code: 200
   // Expected behavior: a truncated closing time includes its final minute; a real 23:59 closing time does not; nothing is saved
@@ -334,7 +346,7 @@ describe('Mocked: POST /api/meetups/:meetupId/places/search (provider data)', ()
   // Input: organizer previews places for a stored meetup that still has the retired STUDY preference, alone or with OUTDOORS
   // Expected status code: 200
   // Expected behavior: STUDY is ignored; Google receives the remaining preference's types, or cafes when none remain;
-  //   the meetup stays in SETUP and no recommendation is saved
+  //                    the meetup stays in SETUP and no recommendation is saved
   // Expected output: { candidates: [], message: "No nearby places could be confirmed open at the meetup time." }
   test.each([
     { preferences: ['STUDY'], includedTypes: ['cafe'] },
@@ -353,6 +365,7 @@ describe('Mocked: POST /api/meetups/:meetupId/places/search (provider data)', ()
   });
 });
 
+// Interface POST /api/meetups/:meetupId/places/search, POST /api/meetups/:meetupId/recommendations/from-places
 describe.each(['places/search', 'recommendations/from-places'])('Mocked: POST /api/meetups/:meetupId/%s (missing API key)', endpoint => {
   // Mocked behavior: GOOGLE_PLACES_API_KEY is unset, any Google request would fail, and the server log is captured
   // Input: organizer previews or generates recommendations for a SETUP meetup
@@ -373,6 +386,7 @@ describe.each(['places/search', 'recommendations/from-places'])('Mocked: POST /a
   });
 });
 
+// Interface POST /api/meetups/:meetupId/recommendations/from-places
 describe('Mocked: POST /api/meetups/:meetupId/recommendations/from-places (ranking)', () => {
   const equalRoutes = () => Response.json(places.map((_, destinationIndex) => (
     { condition: 'ROUTE_EXISTS', destinationIndex, duration: '600s' })));
@@ -412,10 +426,13 @@ describe('Mocked: POST /api/meetups/:meetupId/recommendations/from-places (ranki
   });
 });
 
+// Interface POST /api/meetups/:meetupId/recommendations/from-places
 describe('Mocked: POST /api/meetups/:meetupId/recommendations/from-places (Google Routes data)', () => {
-  // Input: three confirmed-open venues. Mock: two valid routes and malformed or unreachable
-  // entries for the third, including bad indices and invalid durations from Google.
-  // Expected: 400 with no persisted recommendations, votes, status changes or events.
+  // Mocked behavior: Google Places returns three confirmed-open venues; Google Routes returns two valid routes and only malformed or unreachable entries (bad indices, invalid durations) for the third
+  // Input: organizer generates recommendations for a valid SETUP meetup
+  // Expected status code: 400
+  // Expected behavior: no recommendation, vote, status change or event is persisted
+  // Expected output: { error: "Not enough nearby places found. At least 3 are needed to start voting." }
   test('rejects generation when matrix entries leave fewer than three reachable places', async () => {
     const fixture = await setup('recommendations/from-places');
     const fetchMock = googleResponses(Response.json({ places }), Response.json([
@@ -439,8 +456,11 @@ describe('Mocked: POST /api/meetups/:meetupId/recommendations/from-places (Googl
     await fixture.assertUnchanged();
   });
 
-  // Input: three confirmed-open venues. Mock: Google returns a non-array body with HTTP 200.
-  // Expected: safe 502 and no persisted state or success events.
+  // Mocked behavior: Google Places returns three confirmed-open venues; Google Routes returns a non-array body with HTTP 200
+  // Input: organizer generates recommendations for a valid SETUP meetup
+  // Expected status code: 502
+  // Expected behavior: no state is persisted and no success event is published
+  // Expected output: { error: "Unable to estimate travel times. Please try again later." }
   test('handles an unexpected Routes response shape', async () => {
     const fixture = await setup('recommendations/from-places');
     googleResponses(Response.json({ places }), Response.json({ message: secret }));
@@ -450,9 +470,11 @@ describe('Mocked: POST /api/meetups/:meetupId/recommendations/from-places (Googl
     await fixture.assertUnchanged();
   });
 
-  // Input: eleven transit riders, one walker and ten venues. Mock: Google returns one
-  // matrix per requested batch, with omitted zero indices and fractional durations.
-  // Expected: 201 and VOTING. Every selected venue has the correct estimate for all 12 members.
+  // Mocked behavior: Google Places returns ten venues; Google Routes answers each requested batch with a matrix that omits zero indices and uses fractional durations
+  // Input: organizer generates recommendations for a meetup with eleven transit riders and one walker
+  // Expected status code: 201
+  // Expected behavior: three Routes batches are sent (TRANSIT 10x10, TRANSIT 1x10, WALK 1x10); the meetup moves to VOTING
+  // Expected output: candidates venue-0, venue-1, venue-2, each with the correct mode and travel estimate for all 12 members
   test('keeps travel estimates aligned across matrix batches and travel modes', async () => {
     const fixture = await setup('recommendations/from-places');
     const memberIds = [fixture.organizerId];

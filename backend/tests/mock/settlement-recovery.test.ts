@@ -42,7 +42,13 @@ async function setup() {
   };
 }
 
+// Interface POST /api/meetups/:meetupId/settle
 describe('Settlement preconditions and legacy data', () => {
+  // Mocked behavior: global fetch rejects any external request; the stored meetup is corrupted with a raw write (no winner, no participants, or a missing or partial destination) and its recommendation is deleted
+  // Input: organizer settles a FINALIZED meetup with that legacy or corrupted data
+  // Expected status code: 409 for a missing winner, otherwise 400
+  // Expected behavior: Google is not called; no settlement snapshot, Fair Credit or event is written and the meetup stays FINALIZED
+  // Expected output: { error: "The meetup must have a finalized destination" }, { error: "There are no participants to settle" } or { error: "The destination has no valid location" }
   test.each([
     ['missing winner', { $unset: { winner: 1 } }, 409, 'The meetup must have a finalized destination'],
     ['no participants', { $set: { participants: [] } }, 400, 'There are no participants to settle'],
@@ -62,12 +68,12 @@ describe('Settlement preconditions and legacy data', () => {
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
+  // Mocked behavior: meetupService.getForMember returns a participant whose startLocation is absent
+  //                  (Mongoose always hydrates the stored nested path, so this cannot come from the DB)
   // Input: settlement needs a Routes estimate, but a participant has no start location
   // Expected status code: 400
   // Expected behavior: rejects before calling Google, writing a snapshot or applying balances
   // Expected output: { error: "A participant has no starting location" }
-  // Mocked behavior: meetupService.getForMember returns a participant whose startLocation is absent
-  //                  (Mongoose always hydrates the stored nested path, so this cannot come from the DB)
   test('rejects a participant without a start location before requesting an estimate', async () => {
     const fixture = await setup();
     await RecommendationModel.deleteMany({ meetupId: fixture.meetup.id });
@@ -84,6 +90,11 @@ describe('Settlement preconditions and legacy data', () => {
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
+  // Mocked behavior: global fetch rejects any external request; the saved Routes estimate is overwritten with -1 or Infinity seconds
+  // Input: organizer settles a FINALIZED meetup with no tracked trips
+  // Expected status code: 400
+  // Expected behavior: no settlement snapshot, Fair Credit or event is written and the meetup stays FINALIZED
+  // Expected output: { error: "A commute duration is invalid or exceeds one day" }
   test.each([-1, Infinity])('rejects a corrupted saved estimate (%s) before writing a snapshot', async seconds => {
     const fixture = await setup();
     await RecommendationModel.collection.updateOne({ meetupId: fixture.meetup._id }, { $set: { 'candidates.0.travel.0.seconds': seconds } });
@@ -104,11 +115,11 @@ describe('Mocked: POST /api/meetups/:meetupId/settle (missing API key)', () => {
   });
 
   // Mocked behavior: GOOGLE_PLACES_API_KEY is unset at first; once it is set, Google Routes returns a 30-minute trip for
-  //   the organizer and a 10-minute trip for the member. The server log is captured
+  //                  the organizer and a 10-minute trip for the member. The server log is captured
   // Input: organizer settles a meetup that has no tracked trips or saved travel estimates, then retries with the key set
   // Expected status code: 500; then 200
   // Expected behavior: the failed attempt does not call Google and saves no snapshot or credits; the retry requests the
-  //   estimates once, settles the meetup and gives each member their share of the burden
+  //                    estimates once, settles the meetup and gives each member their share of the burden
   // Expected output: { error: "Internal Server Error" }; then the SETTLED meetup
   test('saves nothing without a Google key and settles on a retry once it is configured', async () => {
     const fixture = await setup();
@@ -137,7 +148,13 @@ describe('Mocked: POST /api/meetups/:meetupId/settle (missing API key)', () => {
   });
 });
 
+// Interface POST /api/meetups/:meetupId/settle
 describe('Settlement snapshot failure and recovery', () => {
+  // Mocked behavior: SettlementModel.findOneAndUpdate rejects once with an Error, null, a string, {} or { code: 123 }
+  // Input: organizer settles a FINALIZED meetup with saved travel estimates
+  // Expected status code: 500
+  // Expected behavior: no snapshot, Fair Credit or event is written and the meetup stays FINALIZED
+  // Expected output: { error: "Internal Server Error" }
   test.each([new Error('storage unavailable'), null, 'connection lost', {}, { code: 123 }])('propagates a non-duplicate snapshot failure safely: %p', async failure => {
     const fixture = await setup();
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -149,6 +166,11 @@ describe('Settlement snapshot failure and recovery', () => {
     await fixture.assertNoCredits();
   });
 
+  // Mocked behavior: SettlementModel.findOneAndUpdate really writes the snapshot, then throws a duplicate-key (11000) error
+  // Input: organizer settles a FINALIZED meetup, then settles it again
+  // Expected status code: 200 both times
+  // Expected behavior: the committed snapshot is read back; one snapshot and 2 ledger rows exist and balances are applied once
+  // Expected output: the SETTLED meetup; balances +600 (organizer) and -600 (member)
   test('recovers a duplicate snapshot from the database and applies each credit exactly once', async () => {
     const fixture = await setup();
     const original = SettlementModel.findOneAndUpdate.bind(SettlementModel);
@@ -171,6 +193,11 @@ describe('Settlement snapshot failure and recovery', () => {
     expect(await fairCreditService.getBalance(fixture.organizer.id, fixture.group.id)).toBe(600);
   });
 
+  // Mocked behavior: SettlementModel.findOneAndUpdate rejects once with a duplicate-key (11000) error although no snapshot is stored
+  // Input: organizer settles a FINALIZED meetup, then retries
+  // Expected status code: 409, then 200
+  // Expected behavior: the first attempt changes no balance or status; the retry settles and writes 2 ledger rows
+  // Expected output: { error: "Please retry settlement" }, then the SETTLED meetup
   test('asks for retry if a competing snapshot is no longer visible, without changing balances', async () => {
     const fixture = await setup();
     jest.spyOn(SettlementModel, 'findOneAndUpdate').mockRejectedValueOnce(Object.assign(new Error('duplicate then deleted'), { code: 11000 }));
@@ -183,6 +210,11 @@ describe('Settlement snapshot failure and recovery', () => {
     expect(await FairCreditEntryModel.countDocuments()).toBe(2);
   });
 
+  // Mocked behavior: none of the settlement logic; an ACTIVE trip and a settlement snapshot are created directly in the database
+  // Input: organizer settles while the member's trip is active; the member leaves the group; organizer settles again
+  // Expected status code: 409, then 204 for leave, then 200
+  // Expected behavior: the first attempt applies no credit and keeps the trip ACTIVE; the retry settles from the original snapshot (1800 s and 600 s)
+  // Expected output: { error: "Wait for all started trips to arrive before settling Fair Credit" }, then the SETTLED meetup
   test('an active trip in an existing snapshot cannot be settled; leaving permits a safe retry', async () => {
     const fixture = await setup();
     const trip = await TripModel.create({ meetupId: fixture.meetup.id, userId: fixture.member.id,
@@ -199,6 +231,11 @@ describe('Settlement snapshot failure and recovery', () => {
     expect(await FairCreditEntryModel.countDocuments()).toBe(2);
   });
 
+  // Mocked behavior: MeetupModel.findOneAndUpdate first marks the meetup SETTLED (a competing request), then runs the original update
+  // Input: organizer settles a FINALIZED meetup
+  // Expected status code: 200
+  // Expected behavior: the stored settled meetup is returned; 2 ledger rows exist and no credit is applied twice
+  // Expected output: the meetup with status SETTLED; organizer balance +600
   test('a concurrent completed status transition returns the stored settled meetup without duplicate accounting', async () => {
     const fixture = await setup();
     const original = MeetupModel.findOneAndUpdate.bind(MeetupModel);

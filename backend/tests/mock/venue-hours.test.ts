@@ -53,6 +53,12 @@ async function setup() {
   return { organizer, member, meetup, travel, fetchMock };
 }
 
+// Interface POST /api/meetups/:meetupId/recommendations/from-places, PUT /api/meetups/:meetupId/vote, POST /api/meetups/:meetupId/finalize
+// Mocked behavior: the clock is frozen; Google Places returns a restaurant closed at the meetup time plus three 24-hour venues; routesClient.travelSeconds returns 600 s for every pair
+// Input: organizer generates recommendations for a meetup at 01:03 Vancouver time; members then vote for and finalize with the closed restaurant, then vote for open-1
+// Expected status code: 201; 400 for the closed restaurant's votes and finalize; 200 for open-1 votes, locks and finalize
+// Expected behavior: the closed restaurant is filtered before travel times are requested and can never be voted for or chosen
+// Expected output: candidates open-1, open-2, open-3; { error: "placeId is not one of this meetup's candidates" }; then the FINALIZED meetup with winner open-1
 test('a closed restaurant is excluded before scoring and neither voting nor finalization can select it', async () => {
   const { organizer, member, meetup, travel, fetchMock } = await setup();
   fetchMock.mockResolvedValue(new Response(JSON.stringify({ places: [daytimeRestaurant, ...openPlaces] })));
@@ -94,6 +100,12 @@ test('a closed restaurant is excluded before scoring and neither voting nor fina
   expect(finalized.body).toMatchObject({ status: 'FINALIZED', winner: { placeId: 'open-1' } });
 });
 
+// Interface POST /api/meetups/:meetupId/recommendations/from-places
+// Mocked behavior: the clock is frozen; Google Places returns a closed restaurant and only two 24-hour venues; routesClient.travelSeconds is spied
+// Input: organizer generates recommendations for a meetup at 01:03 Vancouver time
+// Expected status code: 400
+// Expected behavior: travel times are never requested; the meetup stays in SETUP and no recommendation is saved
+// Expected output: { error } containing "Fewer than 3 nearby places could be confirmed open at the meetup time"
 test('insufficient confirmed-open venues leave the meetup in SETUP with a clear error', async () => {
   const { organizer, meetup, travel, fetchMock } = await setup();
   fetchMock.mockResolvedValue(new Response(JSON.stringify({ places: [daytimeRestaurant, ...openPlaces.slice(0, 2)] })));

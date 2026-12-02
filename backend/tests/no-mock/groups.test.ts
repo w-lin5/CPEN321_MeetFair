@@ -36,6 +36,7 @@ describe('Unmocked: POST /api/groups', () => {
   // Input: two groups created back to back
   // Expected status code: 201 for both
   // Expected behavior: every group gets its own invite code
+  // Expected output: two groups with different invite codes
   test('Invite codes are unique', async () => {
     const user = await createUser();
     const app = createApp();
@@ -49,6 +50,7 @@ describe('Unmocked: POST /api/groups', () => {
   // Input: name missing / not a string / blank / over the length limit
   // Expected status code: 400
   // Expected behavior: nothing is stored
+  // Expected output: { error: "Invalid request", details: ["name must be a non-empty string of at most 60 characters"] }
   test.each([[undefined], [123], ['   '], ['x'.repeat(61)]])('Invalid name %j', async (name) => {
     const user = await createUser();
 
@@ -61,6 +63,8 @@ describe('Unmocked: POST /api/groups', () => {
 
   // Input: no Authorization header
   // Expected status code: 401
+  // Expected behavior: the request is rejected before the route runs; no group is created
+  // Expected output: { error: "Missing bearer token" }
   test('No token', async () => {
     const res = await request(createApp()).post('/api/groups').send({ name: 'Study Crew' });
 
@@ -73,6 +77,7 @@ describe('Unmocked: POST /api/groups', () => {
 describe('Unmocked: GET /api/groups', () => {
   // Input: user who belongs to no group
   // Expected status code: 200
+  // Expected behavior: only groups the caller belongs to are listed
   // Expected output: []
   test('Empty list', async () => {
     const user = await createUser();
@@ -85,6 +90,7 @@ describe('Unmocked: GET /api/groups', () => {
 
   // Input: caller organizes one group and has joined another; a third group belongs to someone else
   // Expected status code: 200
+  // Expected behavior: groups the caller organizes or joined are listed; other users' groups are not
   // Expected output: exactly the caller's two groups, newest first
   test('Returns only the caller\'s groups, newest first', async () => {
     const me = await createUserN(1);
@@ -102,6 +108,8 @@ describe('Unmocked: GET /api/groups', () => {
 
   // Input: no Authorization header
   // Expected status code: 401
+  // Expected behavior: the request is rejected before the route runs
+  // Expected output: { error: "Missing bearer token" }
   test('No token', async () => {
     const res = await request(createApp()).get('/api/groups');
 
@@ -114,6 +122,7 @@ describe('Unmocked: GET /api/groups', () => {
 describe('Unmocked: GET /api/groups/:groupId', () => {
   // Input: id of a group the caller belongs to
   // Expected status code: 200
+  // Expected behavior: member names are resolved from the users collection
   // Expected output: group with invite code and each member's resolved name and role
   test('Returns the group with member names', async () => {
     const organizer = await createUserN(1);
@@ -133,6 +142,8 @@ describe('Unmocked: GET /api/groups/:groupId', () => {
 
   // Input: id that is not a 24-hex ObjectId
   // Expected status code: 400
+  // Expected behavior: the id is rejected before any lookup
+  // Expected output: { error: "Invalid request", details: ["groupId must be a 24-hex ObjectId"] }
   test('Malformed group id', async () => {
     const user = await createUser();
 
@@ -144,6 +155,7 @@ describe('Unmocked: GET /api/groups/:groupId', () => {
 
   // Input: well-formed id of a group that does not exist
   // Expected status code: 404
+  // Expected behavior: no group data is returned
   // Expected output: { error: "Group not found" }
   test('Unknown group', async () => {
     const user = await createUser();
@@ -156,6 +168,7 @@ describe('Unmocked: GET /api/groups/:groupId', () => {
 
   // Input: group the caller is not a member of
   // Expected status code: 403
+  // Expected behavior: the group's details and invite code are not revealed
   // Expected output: { error: "Not a member of this group" }
   test('Non-member', async () => {
     const organizer = await createUserN(1);
@@ -195,6 +208,7 @@ describe('Unmocked: POST /api/groups/join', () => {
   // Input: code in lower case with surrounding spaces
   // Expected status code: 200
   // Expected behavior: codes are matched case-insensitively
+  // Expected output: the group including the new member
   test('Code is normalised', async () => {
     const organizer = await createUserN(1);
     const joiner = await createUserN(2);
@@ -210,6 +224,7 @@ describe('Unmocked: POST /api/groups/join', () => {
 
   // Input: code that matches no group
   // Expected status code: 404
+  // Expected behavior: the caller is not added to any group
   // Expected output: { error: "Invalid invite code" }
   test('Unknown code', async () => {
     const user = await createUser();
@@ -244,6 +259,7 @@ describe('Unmocked: POST /api/groups/join', () => {
   // Input: the same user joins twice at the same time
   // Expected status code: one 200 and one 409
   // Expected behavior: the atomic update admits the user exactly once
+  // Expected output: the group for the 200; { error: "Already a member of this group" } for the 409
   test('Concurrent joins add the user once', async () => {
     const organizer = await createUserN(1);
     const joiner = await createUserN(2);
@@ -261,6 +277,8 @@ describe('Unmocked: POST /api/groups/join', () => {
 
   // Input: inviteCode missing / not a string / blank / over the length limit
   // Expected status code: 400
+  // Expected behavior: the caller is not added to any group
+  // Expected output: { error: "Invalid request", details: ["inviteCode must be a non-empty string of at most 16 characters"] }
   test.each([[undefined], [42], ['   '], ['A'.repeat(17)]])('Invalid code %j', async (inviteCode) => {
     const user = await createUser();
 
@@ -275,6 +293,8 @@ describe('Unmocked: POST /api/groups/join', () => {
 
   // Input: no Authorization header
   // Expected status code: 401
+  // Expected behavior: the request is rejected before the route runs
+  // Expected output: { error: "Missing bearer token" }
   test('No token', async () => {
     const res = await request(createApp()).post('/api/groups/join').send({ inviteCode: 'ABC234' });
 

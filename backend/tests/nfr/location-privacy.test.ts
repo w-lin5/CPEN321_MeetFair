@@ -39,7 +39,12 @@ async function setup() {
   return { organizer, participant, observer, outsider, group, meetup, action, position, list, stored };
 }
 
+// Interface POST /api/meetups/:meetupId/trip/start, PUT /api/meetups/:meetupId/trip/location, GET /api/meetups/:meetupId/trips
 describe('NFR LOC-1: sharing requires an explicit start by an eligible participant', () => {
+  // Input: an observer lists trips; the participant sends a position without starting; a non-participant member tries to start
+  // Expected status code: 200, 409, 403
+  // Expected behavior: no trip is created by reading or by an unsolicited position
+  // Expected output: []; { error: "Location sharing is not active" }; { error: "Only members who submitted details can share a trip" }
   test('opening the trip list or sending a position does not implicitly start a trip', async () => {
     const { observer, action, position, list } = await setup();
     const before = await list();
@@ -55,7 +60,12 @@ describe('NFR LOC-1: sharing requires an explicit start by an eligible participa
   });
 });
 
+// Interface PUT /api/meetups/:meetupId/trip/location, GET /api/meetups/:meetupId/trips, POST /api/groups/:groupId/leave
 describe('NFR LOC-2: every position read/write checks the session and group membership', () => {
+  // Input: GET trips and PUT location with a missing token, an invalid token, or an outsider's token while the participant is sharing
+  // Expected status code: 401 for a missing or invalid token, 403 for an outsider
+  // Expected behavior: the stored trip and its coordinates are unchanged
+  // Expected output: { error: "Missing bearer token" }, { error: "Invalid session token" } or { error: "Not a member of this group" }
   test.each(['missing token', 'invalid token', 'outsider'] as const)('rejects %s without exposing or changing coordinates', async kind => {
     const { outsider, meetup, action, position, stored } = await setup();
     expect((await action('start')).status).toBe(200);
@@ -75,6 +85,10 @@ describe('NFR LOC-2: every position read/write checks the session and group memb
     expect(JSON.stringify(await stored())).toBe(snapshot);
   });
 
+  // Input: both participants start trips; the participant sends a position with the organizer's userId in the body
+  // Expected status code: 200
+  // Expected behavior: the position is stored on the caller's own trip; the organizer's location stays null
+  // Expected output: the caller's trip (userId = participant), visible to members with the FIRST point
   test('a supplied userId cannot overwrite another participant location', async () => {
     const { organizer, participant, meetup, action, list, stored } = await setup();
     expect((await action('start', organizer.id)).status).toBe(200);
@@ -90,6 +104,10 @@ describe('NFR LOC-2: every position read/write checks the session and group memb
     expect(visible.body).toEqual(expect.arrayContaining([expect.objectContaining({ userId: participant.id, location: expect.objectContaining(FIRST) })]));
   });
 
+  // Input: a sharing participant leaves the group, then lists trips and sends a position
+  // Expected status code: 204 for leave, then 403 for both calls; 200 for an observer's list
+  // Expected behavior: the trip stops sharing and its location is cleared; the trip disappears from member lists
+  // Expected output: { error: "Not a member of this group" }; the observer sees []
   test('leaving revokes later reads/writes, clears the position and removes it from member lists', async () => {
     const { participant, group, action, position, list, stored } = await setup();
     await action('start');
@@ -109,7 +127,12 @@ describe('NFR LOC-2: every position read/write checks the session and group memb
   });
 });
 
+// Interface POST /api/meetups/:meetupId/trip/start|stop|arrive, PUT /api/meetups/:meetupId/trip/location
 describe('NFR LOC-3: minimize retention and stop sharing when paused or arrived', () => {
+  // Input: a participant starts sharing and sends two positions
+  // Expected status code: 200 (not asserted; setup calls)
+  // Expected behavior: one trip document is kept and the second point overwrites the first; no route history is retained
+  // Expected output: the stored trip has location LATEST and none of FIRST's coordinates
   test('new points replace the old coordinate instead of retaining a route history', async () => {
     const { action, position, stored, meetup } = await setup();
     await action('start');
@@ -124,6 +147,10 @@ describe('NFR LOC-3: minimize retention and stop sharing when paused or arrived'
     expect(JSON.stringify(updated)).not.toContain(String(FIRST.lng));
   });
 
+  // Input: a sharing participant stops, sends a position, resumes with start, then sends a position
+  // Expected status code: 204 for stop, 409 for the paused position, 200 for resume and the next position
+  // Expected behavior: pausing clears the stored and listed location while the trip stays ACTIVE; resume keeps the original start time
+  // Expected output: { error: "Location sharing is not active" }; then { sharing: true, location: null, startedAt } on resume
   test('pause clears stored/returned coordinates and rejects updates until explicitly resumed', async () => {
     const { action, position, list, stored } = await setup();
     const start = await action('start');
@@ -141,6 +168,10 @@ describe('NFR LOC-3: minimize retention and stop sharing when paused or arrived'
     expect((await position(LATEST)).status).toBe(200);
   });
 
+  // Input: a sharing participant arrives, then sends a position and tries to start again
+  // Expected status code: 200 for arrive, then 409 for both
+  // Expected behavior: coordinates are cleared for good while start time, arrival time and duration are kept; the trip is unchanged afterwards
+  // Expected output: { status: "ARRIVED", sharing: false, location: null, startedAt, arrivedAt, actualSeconds }; then { error: "Location sharing is not active" } and { error: "You have already arrived for this meetup" }
   test('arrival clears coordinates permanently while retaining commute timing', async () => {
     const { action, position, list, stored } = await setup();
     const start = await action('start');
@@ -163,7 +194,12 @@ describe('NFR LOC-3: minimize retention and stop sharing when paused or arrived'
   });
 });
 
+// Interface realtime "trip:updated" events published by the trip endpoints
 describe('NFR LOC-4: realtime invalidations never contain coordinates', () => {
+  // Input: a participant starts, sends a position, stops, resumes, sends a position and arrives
+  // Expected status code: 200 / 204 for each call (not asserted)
+  // Expected behavior: exactly six realtime events are published, none containing coordinates
+  // Expected output: each event is { room: "meetup:<id>", event: "trip:updated", payload: { meetupId } }
   test('start, position, pause, resume and arrival publish only the meetup identifier', async () => {
     const { meetup, action, position } = await setup();
     const events: { room: string; event: string; payload: unknown }[] = [];

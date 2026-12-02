@@ -42,7 +42,7 @@ describe('Unmocked: DELETE /api/meetups/:meetupId/participation', () => {
   // Input: member leaves a SETUP meetup in which both members submitted details; organizer then searches places (Google search stubbed to capture its arguments)
   // Expected status code: 204
   // Expected behavior: only the member's participation is removed; group membership is kept; the place search uses only the
-  //   organizer's location and FOOD preference; one "meetup:updated" event is published
+  //                    organizer's location and FOOD preference; one "meetup:updated" event is published
   // Expected output: None
   test('leaving SETUP meetup removes inputs, excludes them from search and keeps group membership', async () => {
     const { organizer, member, group, meetup } = await setup();
@@ -97,11 +97,11 @@ describe('Unmocked: POST /api/groups/:groupId/leave', () => {
   });
 
   // Input: member leaves a group with SETUP, FINALIZED (organized by the member, with a locked vote), SETTLED and unjoined VOTING meetups;
-  //   the member also belongs to another group; afterwards the member reads the group and rejoins with the invite code
+  //        the member also belongs to another group; afterwards the member reads the group and rejoins with the invite code
   // Expected status code: 204; then 403 for the group read
   // Expected behavior: only SETUP participation is removed; FINALIZED/SETTLED participation and the vote are kept; the FINALIZED meetup is
-  //   transferred to the group organizer; the other group is untouched; only "meetup:updated" events are published; rejoining does
-  //   not restore the removed SETUP details
+  //                    transferred to the group organizer; the other group is untouched; only "meetup:updated" events are published; rejoining does
+  //                    not restore the removed SETUP details
   // Expected output: None
   test('group leave allows finished votes, clears only SETUP and preserves other groups', async () => {
     const { organizer, member, group, meetup } = await setup();

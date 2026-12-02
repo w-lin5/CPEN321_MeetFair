@@ -105,7 +105,12 @@ function socketClient(token?: string): Promise<Socket> {
   });
 }
 
+// Interface GET /api/users/me over the production HTTPS listener
 describe('NFR SEC-1: user data uses HTTPS on the configured production listener', () => {
+  // Input: GET /api/users/me over HTTPS trusting only the test certificate, first without and then with a session token
+  // Expected status code: 401, then 200
+  // Expected behavior: the TLS certificate is verified (TLS checking is not disabled globally)
+  // Expected output: { error: "Missing bearer token" }, then the user { id, email: "user1@example.com" }
   test('verifies TLS and reads protected data only with a valid session', async () => {
     const user = await createUserN(1);
     const rejected = await request(url).get('/api/users/me').ca(cert);
@@ -118,6 +123,10 @@ describe('NFR SEC-1: user data uses HTTPS on the configured production listener'
     expect(process.env.NODE_TLS_REJECT_UNAUTHORIZED).not.toBe('0');
   });
 
+  // Input: a plain-HTTP GET /api/users/me sent to the HTTPS port
+  // Expected status code: 400 or a connection reset (ECONNRESET)
+  // Expected behavior: the plaintext request is refused before any route runs
+  // Expected output: a body without user data (no "email")
   test('plaintext requests to the TLS port cannot return user data', async () => {
     const result = await new Promise<{ code: number | string; body: string }>((resolve, reject) => {
       const call = httpGet(url.replace('https:', 'http:') + '/api/users/me', response => {
@@ -136,7 +145,12 @@ describe('NFR SEC-1: user data uses HTTPS on the configured production listener'
   });
 });
 
+// Interface socket.io handshake and "meetup:join" over WSS
 describe('NFR SEC-2/SEC-3: WSS authenticates sessions and enforces meetup membership', () => {
+  // Input: a WSS connection with no token, an invalid token, or a token that expired 8 days ago
+  // Expected status code: N/A (socket.io handshake; rejected with a connect_error)
+  // Expected behavior: the connection is refused
+  // Expected output: connect_error "Unauthorized"
   test.each(['missing', 'invalid', 'expired'] as const)('rejects a %s socket session', async kind => {
     let token: string | undefined = kind === 'missing' ? undefined : 'invalid-token';
     if (kind === 'expired') {
@@ -147,6 +161,10 @@ describe('NFR SEC-2/SEC-3: WSS authenticates sessions and enforces meetup member
     await expect(socketClient(token)).rejects.toThrow('Unauthorized');
   });
 
+  // Input: a group member and an outsider connect over WSS and emit meetup:join; the outsider is then added to the group and joins again
+  // Expected status code: N/A (socket.io events; results are acknowledgements)
+  // Expected behavior: only the member is placed in the meetup room until the outsider really becomes a member
+  // Expected output: ack { ok: true } for the member; { ok: false, error: "Not a member of this group" } for the outsider, then { ok: true }
   test('accepts the member over WSS but denies an outsider access to the meetup room', async () => {
     const member = await createUserN(1);
     const outsider = await createUserN(2);

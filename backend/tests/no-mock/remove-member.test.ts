@@ -31,10 +31,10 @@ function remove(groupId: string, targetId: string, callerId?: string): Test {
 // Interface DELETE /api/groups/:groupId/members/:memberId
 describe('Unmocked: DELETE /api/groups/:groupId/members/:memberId', () => {
   // Input: group organizer removes a member who participated in a SETTLED meetup with a Fair Credit entry; the member then reads the group,
-  //   the meetup and their group list
+  //        the meetup and their group list
   // Expected status code: 204; then 403, 403 and 200
   // Expected behavior: the member's sockets are revoked, their membership and SETTLED participation are removed, and their Fair Credit
-  //   entry is kept
+  //                    entry is kept
   // Expected output: the member's group list is []
   test('organizer removes member, revokes access and clears participation even for settled meetups', async () => {
     const { organizer, member, group } = await setup();

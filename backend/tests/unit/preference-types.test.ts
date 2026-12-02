@@ -4,6 +4,8 @@ import { placeTypesForPreferences, preferenceMismatch } from '../../src/recommen
 // Interface placeTypesForPreferences (pure)
 describe('organizer preference categories', () => {
   // Input: one preference: COFFEE, FOOD, OUTDOORS or SOCIAL
+  // Expected status code: N/A (pure function, no HTTP request)
+  // Expected behavior: each preference maps to a fixed list of Google Places types
   // Expected output: its Google Places types (SOCIAL maps to club, bowling_alley, bar, night_club)
   test.each<[Preference, string[]]>([
     ['COFFEE', ['cafe']], ['FOOD', ['restaurant']],
@@ -13,6 +15,8 @@ describe('organizer preference categories', () => {
   });
 
   // Input: ["COFFEE", "SOCIAL", "FOOD", "COFFEE"]
+  // Expected status code: N/A (pure function, no HTTP request)
+  // Expected behavior: repeated preferences do not repeat types
   // Expected output: the types of each preference in order, each listed once
   test('combines and deduplicates multiple preferences', () => {
     expect(placeTypesForPreferences(['COFFEE', 'SOCIAL', 'FOOD', 'COFFEE']))
@@ -20,12 +24,16 @@ describe('organizer preference categories', () => {
   });
 
   // Input: []
+  // Expected status code: N/A (pure function, no HTTP request)
+  // Expected behavior: a search always has at least one place type
   // Expected output: ["cafe"]
   test('defaults empty preferences to cafes', () => {
     expect(placeTypesForPreferences([])).toEqual(['cafe']);
   });
 
   // Input: ["STUDY", "FOOD"]; ["STUDY"]
+  // Expected status code: N/A (pure function, no HTTP request)
+  // Expected behavior: a retired preference value is skipped rather than rejected
   // Expected output: ["restaurant"]; ["cafe"] (the removed STUDY value is ignored)
   test('ignores removed STUDY in old saved preferences', () => {
     expect(placeTypesForPreferences(['STUDY', 'FOOD'])).toEqual(['restaurant']);
@@ -36,6 +44,8 @@ describe('organizer preference categories', () => {
 // Interface preferenceMismatch (pure)
 describe('preference mismatch', () => {
   // Input: preferences and a place's Google types
+  // Expected status code: N/A (pure function, no HTTP request)
+  // Expected behavior: a place matches when any of its types belongs to a preferred category
   // Expected output: 0 when any preferred category matches or there are no (known) preferences, otherwise 1
   test.each<[string[], string[], number]>([
     [['COFFEE', 'FOOD'], ['restaurant', 'food'], 0],

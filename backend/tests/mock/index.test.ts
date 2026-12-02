@@ -119,6 +119,11 @@ afterEach(() => {
 
 // Interface: server bootstrap (src/index.ts)
 describe('Mocked: index bootstrap', () => {
+  // Mocked behavior: app, config, DB, Socket.IO gateway, fs, https, process.on and console are fakes; connectDb rejects with Error("startup failed") and disconnectDb rejects with Error("cleanup failed")
+  // Input: startup where the DB connection fails and closing it fails too
+  // Expected status code: N/A (process bootstrap, no HTTP request)
+  // Expected behavior: the server never listens; cleanup is attempted once; the original startup error is logged
+  // Expected output: console.error("Fatal startup error:", "startup failed") and process.exitCode 1
   test('startup preserves its failure status when database cleanup also fails', async () => {
     const h = boot({ connectDb: jest.fn().mockRejectedValue(new Error('startup failed')),
       disconnectDb: jest.fn().mockRejectedValue(new Error('cleanup failed')) });
@@ -129,6 +134,11 @@ describe('Mocked: index bootstrap', () => {
     expect(process.exitCode).toBe(1);
   });
 
+  // Mocked behavior: app, config, DB, Socket.IO gateway, fs, https, process.on and console are fakes; io.close rejects once with Error("adapter shutdown failed")
+  // Input: SIGTERM after a successful startup
+  // Expected status code: N/A (process bootstrap, no HTTP request)
+  // Expected behavior: the rejection is handled (no unhandled promise rejection) and Socket.IO close is attempted once
+  // Expected output: process.exitCode 1
   test('a rejected Socket.IO shutdown sets a failing exit status instead of an unhandled rejection', async () => {
     const h = boot();
     await flush();
@@ -140,9 +150,11 @@ describe('Mocked: index bootstrap', () => {
   });
   // Mocked behavior: app, config, DB, Socket.IO gateway, fs, https, process.on and console are fakes; connectDb resolves; fs reports no PEM files
   // Input: normal startup, no certificate files in backend/certs/
+  // Expected status code: N/A (process bootstrap, no HTTP request)
   // Expected behavior: DB connected with the configured URI, app listens over plain HTTP on the configured port,
   //                    Socket.IO is attached to the HTTP server, startup is logged,
   //                    SIGINT and SIGTERM handlers are registered
+  // Expected output: console.info("Server listening on port 4321 (http)") and process.exitCode unset
   test('Starts the server and registers shutdown handlers', async () => {
     const h = boot();
     await flush();
@@ -158,8 +170,10 @@ describe('Mocked: index bootstrap', () => {
 
   // Mocked behavior: app, config, DB, Socket.IO gateway, fs, https, process.on and console are fakes; fs reports both PEM files and returns stub contents
   // Input: startup with backend/certs/fullchain.pem and privkey.pem present
+  // Expected status code: N/A (process bootstrap, no HTTP request)
   // Expected behavior: an HTTPS server is built from the PEM files around the Express app, listens on the
   //                    configured port, gets Socket.IO attached, and startup is logged as https
+  // Expected output: console.info("Server listening on port 4321 (https)") and process.exitCode unset
   test('Serves HTTPS when a certificate and key are installed', async () => {
     const h = boot({}, { cert: true, key: true });
     await flush();
@@ -176,8 +190,10 @@ describe('Mocked: index bootstrap', () => {
 
   // Mocked behavior: app, config, DB, Socket.IO gateway, fs, https, process.on and console are fakes; fs reports only one of the two PEM files
   // Input: startup with only one of the two PEM files present (certificate only / key only)
+  // Expected status code: N/A (process bootstrap, no HTTP request)
   // Expected behavior: startup fails with a message naming both files instead of silently falling back to HTTP;
   //                    the server never listens; the already-open DB connection is closed; exit code 1
+  // Expected output: console.error("Fatal startup error:", "HTTPS needs both certs/fullchain.pem and certs/privkey.pem") and process.exitCode 1
   test.each<[string, CertFiles]>([
     ['certificate only', { cert: true, key: false }],
     ['key only', { cert: false, key: true }],
@@ -196,7 +212,9 @@ describe('Mocked: index bootstrap', () => {
 
   // Mocked behavior: app, config, DB, Socket.IO gateway, fs, https, process.on and console are fakes; connectDb and disconnectDb resolve; process.on captures the signal handlers
   // Input: SIGINT / SIGTERM after a successful startup, DB disconnects cleanly
+  // Expected status code: N/A (process bootstrap, no HTTP request)
   // Expected behavior: Socket.IO and the server are closed, DB disconnected, process exits with 0
+  // Expected output: process.exitCode 0
   test.each<Signal>(['SIGINT', 'SIGTERM'])('%s shuts down gracefully', async (signal) => {
     const h = boot();
     await flush();
@@ -212,7 +230,9 @@ describe('Mocked: index bootstrap', () => {
 
   // Mocked behavior: app, config, DB, Socket.IO gateway, fs, https, process.on and console are fakes; disconnectDb rejects with an Error
   // Input: shutdown signal, but the DB fails to disconnect
+  // Expected status code: N/A (process bootstrap, no HTTP request)
   // Expected behavior: process exits with 1
+  // Expected output: process.exitCode 1
   test('Shutdown exits with 1 when disconnect fails', async () => {
     const h = boot({ disconnectDb: jest.fn().mockRejectedValue(new Error('stuck')) });
     await flush();
@@ -225,7 +245,9 @@ describe('Mocked: index bootstrap', () => {
 
   // Mocked behavior: app, config, DB, Socket.IO gateway, fs, https, process.on and console are fakes; connectDb rejects with Error("no db")
   // Input: DB connection fails with an Error
+  // Expected status code: N/A (process bootstrap, no HTTP request)
   // Expected behavior: only the error message is logged; the server never listens; exit code 1
+  // Expected output: console.error("Fatal startup error:", "no db") and process.exitCode 1
   test('Startup failure with an Error exits with 1', async () => {
     const h = boot({ connectDb: jest.fn().mockRejectedValue(new Error('no db')) });
     await flush();
@@ -237,7 +259,9 @@ describe('Mocked: index bootstrap', () => {
 
   // Mocked behavior: app, config, DB, Socket.IO gateway, fs, https, process.on and console are fakes; connectDb rejects with the string "weird"
   // Input: DB connection fails with a non-Error value
+  // Expected status code: N/A (process bootstrap, no HTTP request)
   // Expected behavior: a generic message is logged instead of the raw value; exit code 1
+  // Expected output: console.error("Fatal startup error:", "unknown") and process.exitCode 1
   test('Startup failure with a non-Error exits with 1', async () => {
     const h = boot({ connectDb: jest.fn().mockRejectedValue('weird') });
     await flush();

@@ -37,6 +37,11 @@ const app = (): Agent => request(createApp());
 
 // Interface PUT /api/meetups/:meetupId/vote
 describe('Mocked: PUT /api/meetups/:meetupId/vote', () => {
+  // Mocked behavior: recommendationService.getByMeetupId is spied on (runs for real) to count calls
+  // Input: a participant votes for PLACE_1 in a VOTING meetup
+  // Expected status code: 200
+  // Expected behavior: the candidates are loaded once and reused for validation and the broadcast tally
+  // Expected output: the caller's vote
   test('loads candidates only once for validation and the broadcast tally', async () => {
     const { ada, meetup } = await setup();
     const candidates = jest.spyOn(recommendationService, 'getByMeetupId');
@@ -45,10 +50,11 @@ describe('Mocked: PUT /api/meetups/:meetupId/vote', () => {
     expect(response.status).toBe(200);
     expect(candidates).toHaveBeenCalledTimes(1);
   });
+  // Mocked behavior: VoteModel.findOneAndUpdate throws
   // Input: valid vote from a participant
   // Expected status code: 500
+  // Expected behavior: no vote is stored and no stack or internal message is leaked
   // Expected output: { error: "Internal Server Error" }
-  // Mocked behavior: VoteModel.findOneAndUpdate throws
   test('Database failure while saving the vote', async () => {
     quietConsole();
     const { ada, meetup } = await setup();
@@ -66,10 +72,11 @@ describe('Mocked: PUT /api/meetups/:meetupId/vote', () => {
 
 // Interface POST /api/meetups/:meetupId/vote/lock
 describe('Mocked: POST /api/meetups/:meetupId/vote/lock', () => {
+  // Mocked behavior: fairCreditService.getVoteWeight resolves 2.5
   // Input: participant with an unlocked vote
   // Expected status code: 200
   // Expected behavior: the weight is snapshotted from Fair Credit in the meetup's group
-  // Mocked behavior: fairCreditService.getVoteWeight resolves 2.5
+  // Expected output: the caller's vote with weight 2.5
   test('Stores the Fair Credit weight', async () => {
     const { ada, meetup } = await setup();
     const credit = jest.spyOn(fairCreditService, 'getVoteWeight').mockResolvedValue(2.5);
@@ -88,10 +95,11 @@ describe('Mocked: POST /api/meetups/:meetupId/vote/lock', () => {
 
 // Interface GET /api/meetups/:meetupId/votes
 describe('Mocked: GET /api/meetups/:meetupId/votes', () => {
+  // Mocked behavior: VoteModel.find throws while the tally is built
   // Input: member of a meetup in VOTING
   // Expected status code: 500
+  // Expected behavior: the failure is handled and no stack or internal message is leaked
   // Expected output: { error: "Internal Server Error" } (no internals leaked)
-  // Mocked behavior: VoteModel.find throws while the tally is built
   test('Database failure while loading the tally', async () => {
     quietConsole();
     const { ada, meetup } = await setup();
@@ -105,10 +113,11 @@ describe('Mocked: GET /api/meetups/:meetupId/votes', () => {
     expect(res.body).toEqual({ error: 'Internal Server Error' });
   });
 
+  // Mocked behavior: recommendationService.getByMeetupId rejects with NotFound (candidates missing)
   // Input: member of a meetup in VOTING
   // Expected status code: 404
+  // Expected behavior: the NotFound from the recommendation component is passed through unchanged
   // Expected output: { error: "No recommendations for this meetup yet" }
-  // Mocked behavior: recommendationService.getByMeetupId rejects with NotFound (candidates missing)
   test('Candidates cannot be loaded', async () => {
     const { ada, meetup } = await setup();
     jest.spyOn(recommendationService, 'getByMeetupId')
@@ -129,10 +138,11 @@ describe('Mocked: POST /api/meetups/:meetupId/finalize', () => {
     return ctx;
   }
 
-  // Input: two organizer requests resolve the same tie with different candidates.
-  // Mocked behavior: pause the first conditional write until the other request commits.
-  // Expected: one 200 and one 409 with the voting-state error. The losing request
-  // preserves the winning request's saved data and publishes no extra event.
+  // Mocked behavior: the first request's MeetupModel.findOneAndUpdate pauses until a competing finalize for PLACE_2 has committed
+  // Input: two organizer finalize requests resolve the same tie with different candidates (PLACE_1 and PLACE_2)
+  // Expected status code: 200 for the competing request, 409 for the paused one
+  // Expected behavior: the losing request keeps the winner's saved data and publishes no extra event; one "meetup:status" event is published
+  // Expected output: the FINALIZED meetup with winner PLACE_2; { error: "Only a meetup in VOTING can be finalized" } for the 409
   test('Concurrent finalize', async () => {
     const { organizer, meetup } = await withLockedVote();
     await VoteModel.create({ meetupId: meetup.id, userId: organizer.id, placeId: PLACE_2, locked: true, weight: 1 });
@@ -170,10 +180,11 @@ describe('Mocked: POST /api/meetups/:meetupId/finalize', () => {
     }]);
   });
 
+  // Mocked behavior: MeetupModel.findOneAndUpdate rejects
   // Input: organizer finalizes with a clear winner
   // Expected status code: 500
   // Expected behavior: the meetup stays in VOTING without a winner
-  // Mocked behavior: MeetupModel.findOneAndUpdate rejects
+  // Expected output: { error: "Internal Server Error" }
   test('Database failure while finalizing', async () => {
     quietConsole();
     const { organizer, meetup } = await withLockedVote();
@@ -189,10 +200,11 @@ describe('Mocked: POST /api/meetups/:meetupId/finalize', () => {
     expect(saved.winner).toBeUndefined();
   });
 
+  // Mocked behavior: recommendationService.getByMeetupId resolves a candidate without a location
   // Input: organizer finalizes with a clear winner
   // Expected status code: 404
+  // Expected behavior: the meetup is not finalized without a usable destination
   // Expected output: { error: "Winning candidate not found" }; the meetup stays in VOTING
-  // Mocked behavior: recommendationService.getByMeetupId resolves a candidate without a location
   test('Winning candidate has no location', async () => {
     const { organizer, meetup } = await withLockedVote();
     jest.spyOn(recommendationService, 'getByMeetupId').mockResolvedValue({

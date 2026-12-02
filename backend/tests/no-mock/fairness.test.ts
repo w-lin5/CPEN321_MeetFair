@@ -40,6 +40,7 @@ function getFairness(groupId: string, userId: string): Test {
 describe('Unmocked: GET /api/groups/:groupId/fairness', () => {
   // Input: two settled meetups in group A (and one in group B), requested by a member
   // Expected status code: 200
+  // Expected behavior: only group A's balances and ledger are returned; group B's settlement is not mixed in
   // Expected output: every member's balance with display name, and group A's ledger newest first
   test('Returns balances and the ledger for one group', async () => {
     const { ada, grace, groupA, groupB, meetupA, meetupA2, meetupB } = await setup();
@@ -74,6 +75,8 @@ describe('Unmocked: GET /api/groups/:groupId/fairness', () => {
   });
 
   // Input: group with nothing settled
+  // Expected status code: 200
+  // Expected behavior: members without a Fair Credit record are shown at the initial credit
   // Expected output: every member at the initial balance (0) and an empty ledger
   test('Nothing settled yet', async () => {
     const { ada, grace, groupA } = await setup();
@@ -92,6 +95,8 @@ describe('Unmocked: GET /api/groups/:groupId/fairness', () => {
 
   // Input: group the caller is not in / missing group / malformed id
   // Expected status code: 403 / 404 / 400
+  // Expected behavior: no fairness data is returned for any of the three requests
+  // Expected output: { error: "Not a member of this group" }, { error: "Group not found" }, { error: "Invalid request", details: ["groupId must be a 24-hex ObjectId"] }
   test('Non-member, missing and malformed group', async () => {
     const { grace, groupB } = await setup();
 
@@ -104,7 +109,9 @@ describe('Unmocked: GET /api/groups/:groupId/fairness', () => {
 // Interface fairCreditService.settleMeetup / getBalance / getVoteWeight (used by commute tracking and voting)
 describe('Unmocked: fairCreditService settlement', () => {
   // Input: one meetup settled for two members
+  // Expected status code: N/A (direct service call, no HTTP request)
   // Expected behavior: ledger rows written, balances created from the deltas; deltas sum to zero
+  // Expected output: ledger entries with deltas [600, -600]; balances 600 and -600
   test('Settles a meetup into balances', async () => {
     const { ada, grace, groupA, meetupA } = await setup();
 
@@ -117,7 +124,9 @@ describe('Unmocked: fairCreditService settlement', () => {
   });
 
   // Input: one member walked, one drove, one took transit (all multipliers currently 1.0)
+  // Expected status code: N/A (direct service call, no HTTP request)
   // Expected behavior: every travel mode is normalized and settled against the group average
+  // Expected output: [normalizedBurden, delta] pairs [2400, 600], [1200, -600], [1800, 0]
   test('Settles every travel mode', async () => {
     const { ada, grace, groupA, meetupA } = await setup();
     const alan = await createUserN(3);
@@ -133,7 +142,9 @@ describe('Unmocked: fairCreditService settlement', () => {
   });
 
   // Input: settlement with no trips
+  // Expected status code: N/A (direct service call, no HTTP request)
   // Expected behavior: nothing is written and no balance changes
+  // Expected output: [] (no ledger entries); balance stays 0
   test('Settling with no trips changes nothing', async () => {
     const { ada, groupA, meetupA } = await setup();
 
@@ -143,7 +154,9 @@ describe('Unmocked: fairCreditService settlement', () => {
   });
 
   // Input: the same meetup settled twice
+  // Expected status code: N/A (direct service call; the Conflict maps to 409)
   // Expected behavior: 409 the second time; balances are not double counted
+  // Expected output: the second call rejects with { status: 409 }; balance stays 600
   test('A meetup can only be settled once', async () => {
     const { ada, grace, groupA, meetupA } = await setup();
     await fairCreditService.settleMeetup(groupA.id, meetupA.id, [trip(ada.id, 50), trip(grace.id, 30)]);
@@ -155,7 +168,9 @@ describe('Unmocked: fairCreditService settlement', () => {
   });
 
   // Input: negative, non-finite or longer-than-a-day durations
+  // Expected status code: N/A (direct service call; the BadRequest maps to 400)
   // Expected behavior: rejected with 400; nothing stored
+  // Expected output: rejects with { status: 400 }
   test.each([-1, Number.NaN, Number.POSITIVE_INFINITY, 24 * 60 * 60 + 1])('Rejects a %p second trip', async (seconds) => {
     const { ada, grace, groupA, meetupA } = await setup();
 
@@ -167,6 +182,8 @@ describe('Unmocked: fairCreditService settlement', () => {
   });
 
   // Input: member with no settled meetups, then one with 2 h of credit
+  // Expected status code: N/A (direct service call, no HTTP request)
+  // Expected behavior: the weight is 1 + 0.1 per hour of credit, never below 1
   // Expected output: initial credit 0 and weight 1; then weight 1.4
   test('Vote weight follows the balance', async () => {
     const { ada, grace, groupA, meetupA } = await setup();

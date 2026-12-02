@@ -24,6 +24,12 @@ async function setup() {
   return { organizer, member, group, meetup, events };
 }
 
+// Interface POST /api/groups/:groupId/leave and DELETE /api/groups/:groupId/members/:userId
+// Mocked behavior: GroupModel.updateOne first removes the member for real (a competing removal), then runs the original update
+// Input: the member leaves, or the organizer removes the member, from a group whose SETUP meetup lists both users
+// Expected status code: 409
+// Expected behavior: the meetup is left exactly as it was and no realtime event is published
+// Expected output: { error: "Group membership changed. Please refresh and try again." }
 test.each(['remove', 'leave'] as const)('a competing membership removal prevents %s from cleaning someone else\'s state', async action => {
   const { organizer, member, group, meetup, events } = await setup();
   const before = await MeetupModel.findById(meetup.id).lean();
@@ -43,6 +49,12 @@ test.each(['remove', 'leave'] as const)('a competing membership removal prevents
   expect(events).toEqual([]);
 });
 
+// Interface DELETE /api/meetups/:meetupId/participation
+// Mocked behavior: MeetupModel.updateOne first moves the meetup to VOTING, then runs the original update
+// Input: a participant leaves a SETUP meetup
+// Expected status code: 409
+// Expected behavior: the meetup stays in VOTING with the member still a participant; no realtime event is published
+// Expected output: { error: "Voting has started. You can no longer leave this meetup." }
 test('a vote starting between the leave check and write preserves participation', async () => {
   const { member, meetup, events } = await setup();
   const original = MeetupModel.updateOne.bind(MeetupModel);
@@ -60,6 +72,12 @@ test('a vote starting between the leave check and write preserves participation'
   expect(events).toEqual([]);
 });
 
+// Interface DELETE /api/meetups/:meetupId and DELETE /api/groups/:groupId
+// Mocked behavior: MeetupModel.deleteOne / GroupModel.deleteOne first runs a competing deletionService delete, then the original delete
+// Input: the organizer deletes a meetup (or its group) that has a stored recommendation
+// Expected status code: 404
+// Expected behavior: the meetup and its recommendation are gone (and the group, for a group delete); "meetup:deleted" is published once
+// Expected output: { error: "Meetup not found" } or { error: "Group not found" }
 test.each(['meetup', 'group'] as const)('two interleaved %s deletions cascade and notify only once', async kind => {
   const { organizer, group, meetup, events } = await setup();
   await RecommendationModel.create({ meetupId: meetup.id, candidates: CANDIDATES });

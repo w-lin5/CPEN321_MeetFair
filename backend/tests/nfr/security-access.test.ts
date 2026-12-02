@@ -63,7 +63,12 @@ function protectedRequests(groupId: string, meetupId: string, includeProfile = t
   return requests;
 }
 
+// Interface every protected REST endpoint (profile, group, fairness, meetup, recommendations, votes, trips, participation, vote, finalize, calendar-event)
 describe('NFR SEC-2: verify session tokens before protected reads or changes', () => {
+  // Input: every protected request sent with no token, a tampered token, or a token that expired 8 days ago
+  // Expected status code: 401
+  // Expected behavior: the meetup, votes and recommendations are unchanged
+  // Expected output: { error: "Missing bearer token" }, { error: "Invalid session token" } or { error: "Invalid or expired session token" }
   test.each(['missing', 'tampered', 'expired'] as const)('rejects %s tokens without changing stored data', async kind => {
     const { member, group, meetup } = await setup();
     const before = JSON.stringify(await MeetupModel.findById(meetup.id).lean());
@@ -82,6 +87,10 @@ describe('NFR SEC-2: verify session tokens before protected reads or changes', (
     expect(await RecommendationModel.countDocuments()).toBe(1);
   });
 
+  // Input: a participant votes with the organizer's userId in the body
+  // Expected status code: 200
+  // Expected behavior: the vote is stored for the token's user; no vote is stored for the organizer
+  // Expected output: the vote with userId = the caller
   test('uses the verified identity rather than a userId supplied in the body', async () => {
     const { member, organizer, meetup } = await setup();
     const result = await request(app).put(`/api/meetups/${meetup.id}/vote`)
@@ -92,7 +101,12 @@ describe('NFR SEC-2: verify session tokens before protected reads or changes', (
   });
 });
 
+// Interface GET /api/groups/:groupId, GET /api/meetups/:meetupId/votes, PUT /api/meetups/:meetupId/vote, POST /api/meetups/:meetupId/recommendations/from-places, POST /api/meetups/:meetupId/finalize
 describe('NFR SEC-3: enforce membership and meetup organizer permissions', () => {
+  // Input: every protected group and meetup request sent by a user outside the group
+  // Expected status code: 403
+  // Expected behavior: the meetup and votes are unchanged
+  // Expected output: { error: "Not a member of this group" }
   test('outsiders cannot read group/meetup data or change participation and votes', async () => {
     const { outsider, group, meetup } = await setup();
     const before = JSON.stringify(await MeetupModel.findById(meetup.id).lean());
@@ -105,6 +119,10 @@ describe('NFR SEC-3: enforce membership and meetup organizer permissions', () =>
     expect(await VoteModel.countDocuments()).toBe(0);
   });
 
+  // Input: a member reads the group; a non-participant member reads the votes and then votes
+  // Expected status code: 200, 200, 403
+  // Expected behavior: reading is allowed for members; no vote is stored for the non-participant
+  // Expected output: the group detail; the tally; { error: "Only participants can do this" }
   test('members can read, but only participants can vote', async () => {
     const { member, observer, group, meetup } = await setup();
     const detail = await request(app).get(`/api/groups/${group.id}`).set('Authorization', bearer(member.id));
@@ -119,6 +137,11 @@ describe('NFR SEC-3: enforce membership and meetup organizer permissions', () =>
     expect(await VoteModel.countDocuments()).toBe(0);
   });
 
+  // Mocked behavior: placesClient.searchNearby resolves CANDIDATES and routesClient.travelSeconds resolves a fixed matrix
+  // Input: the group owner and a member (with organizerId in the body) generate recommendations and finalize meetups organized by someone else; then the real organizer does both
+  // Expected status code: 403 for the owner and the member; 201 and 200 for the organizer
+  // Expected behavior: Google is not called for denied requests and both meetups keep their status until the organizer acts
+  // Expected output: { error: "Only the meetup organizer can search for places" } and { error: "Only the meetup organizer can finalize" }; then the FINALIZED meetup with winner PLACE_1
   test('group ownership does not grant another meetup organizer permissions', async () => {
     const { owner, organizer, member, group, meetup } = await setup();
     const pending = await createMeetup(group.id, organizer.id);
@@ -151,7 +174,13 @@ describe('NFR SEC-3: enforce membership and meetup organizer permissions', () =>
   });
 });
 
+// Interface POST /api/meetups/:meetupId/calendar-event
 describe('NFR SEC-4: Google access tokens must not be stored in MongoDB', () => {
+  // Mocked behavior: calendarClient.createEvent resolves a created event, or rejects with UpstreamError
+  // Input: a participant adds a FINALIZED meetup to their calendar with a recognizable sentinel access token
+  // Expected status code: 201 on success, 502 on provider failure
+  // Expected behavior: the token is passed to Google but never appears in the response or in any MongoDB collection; the event id is recorded only on success
+  // Expected output: { eventId: "nfr-event", htmlLink: null } or { error: "Failed to create event in Google Calendar." }
   test.each(['success', 'provider failure'] as const)('does not persist the Calendar token after %s', async outcome => {
     const { organizer, group } = await setup();
     const meetup = await createFinalizedMeetup(group.id, organizer.id, [organizer.id]);

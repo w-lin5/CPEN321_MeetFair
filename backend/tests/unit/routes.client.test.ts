@@ -25,6 +25,7 @@ describe('Mocked: travelSeconds', () => {
 
   // Mocked behavior: fetch returns one matrix per mode; Google omits zero indexes and reports one missing route
   // Input: a WALK, a DRIVE and a second WALK origin to UBC and downtown
+  // Expected status code: N/A (direct client call, no HTTP request to our API)
   // Expected behavior: one POST to computeRouteMatrix per mode with the API key, field mask and that mode's origins
   // Expected output: seconds per origin (in the caller's order) and destination; null where there is no route
   test('requests one matrix per travel mode and maps results back to the caller\'s origins', async () => {
@@ -60,6 +61,7 @@ describe('Mocked: travelSeconds', () => {
 
   // Mocked behavior: fetch returns [] for every request
   // Input: 15 TRANSIT origins to 10 destinations
+  // Expected status code: N/A (direct client call, no HTTP request to our API)
   // Expected behavior: split into requests of at most 100 elements (10 + 5 origins)
   // Expected output: every entry null
   test('splits large matrices to stay within Google\'s element limit', async () => {
@@ -75,6 +77,7 @@ describe('Mocked: travelSeconds', () => {
 
   // Mocked behavior: fetch returns malformed elements (null, bad durations, out-of-range or negative indexes)
   // Input: one WALK origin to UBC
+  // Expected status code: N/A (direct client call, no HTTP request to our API)
   // Expected behavior: malformed elements are ignored
   // Expected output: [[null]]
   test('ignores malformed elements', async () => {
@@ -87,6 +90,7 @@ describe('Mocked: travelSeconds', () => {
   });
 
   // Input: no origins; no destinations
+  // Expected status code: N/A (direct client call, no HTTP request to our API)
   // Expected behavior: Google is not called
   // Expected output: []; [[]]
   test('does not call Google for an empty matrix', async () => {
@@ -96,8 +100,9 @@ describe('Mocked: travelSeconds', () => {
   });
 
   // Mocked behavior: fetch returns HTTP 403 with the API key in the body, an object instead of an array,
-  //   or rejects with the API key as its message
+  //                  or rejects with the API key as its message
   // Input: one WALK origin to UBC
+  // Expected status code: N/A (direct client call; UpstreamError maps to 502)
   // Expected behavior: rejects with UpstreamError without exposing Google's response
   // Expected output: error "Unable to estimate travel times. Please try again later."
   test.each([
@@ -113,6 +118,7 @@ describe('Mocked: travelSeconds', () => {
 
   // Mocked behavior: GOOGLE_PLACES_API_KEY is unset
   // Input: one WALK origin to UBC
+  // Expected status code: N/A (direct client call; the error becomes a 500 at the API)
   // Expected behavior: fetch is not called
   // Expected output: error "Missing required env var GOOGLE_PLACES_API_KEY"
   test('does not call Google without a key', async () => {

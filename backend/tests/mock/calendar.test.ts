@@ -44,12 +44,12 @@ function addToCalendar(meetupId: string, userId: string): Test {
 
 // Interface POST /api/meetups/:meetupId/calendar-event
 describe('Mocked: POST /api/meetups/:meetupId/calendar-event', () => {
+  // Mocked behavior: calendarClient.createEvent resolves with a created event
   // Input: participant of a FINALIZED meetup with a calendar access token
   // Expected status code: 201
   // Expected behavior: the event is inserted with the meetup's title, time and winning place, and its id is
   //                    recorded on the caller's participation entry
   // Expected output: { eventId, htmlLink }
-  // Mocked behavior: calendarClient.createEvent resolves with a created event
   test('Adds the meetup to the caller calendar', async () => {
     const { user, meetup } = await setup();
     const eventId = `meetfair${meetup.id}${user.id}`;
@@ -74,10 +74,11 @@ describe('Mocked: POST /api/meetups/:meetupId/calendar-event', () => {
     expect(saved.participants[0]?.calendarEventId).toBe(eventId);
   });
 
+  // Mocked behavior: calendarClient.createEvent rejects with UpstreamError
   // Input: participant of a FINALIZED meetup
   // Expected status code: 502
   // Expected behavior: no event id is recorded, so the user can retry
-  // Mocked behavior: calendarClient.createEvent rejects with UpstreamError
+  // Expected output: { error: "Failed to create event in Google Calendar." }
   test('Google Calendar failure', async () => {
     const { user, meetup } = await setup();
     jest.spyOn(calendarClient, 'createEvent').mockRejectedValue(new UpstreamError('Failed to create event in Google Calendar.'));
@@ -90,11 +91,12 @@ describe('Mocked: POST /api/meetups/:meetupId/calendar-event', () => {
     expect(saved.participants[0]?.calendarEventId).toBeUndefined();
   });
 
+  // Mocked behavior: calendarClient.createEvent reports a duplicate event id
   // Input: participant of a FINALIZED meetup with no event recorded yet
   // Expected status code: 409
   // Expected behavior: Google already has this meetup's event (a concurrent request, or an earlier one whose
   //                    DB write failed), so no second event exists and the id is recorded for next time
-  // Mocked behavior: calendarClient.createEvent reports a duplicate event id
+  // Expected output: { error: "This meetup is already in your calendar" }
   test('Duplicate event in Google', async () => {
     const { user, meetup } = await setup();
     const eventId = `meetfair${meetup.id}${user.id}`;
@@ -108,10 +110,11 @@ describe('Mocked: POST /api/meetups/:meetupId/calendar-event', () => {
     expect(saved.participants[0]?.calendarEventId).toBe(eventId);
   });
 
+  // Mocked behavior: calendarClient.createEvent resolves with a created event
   // Input: participant of a FINALIZED meetup that has no winner stored
   // Expected status code: 201
   // Expected behavior: the event is still created, with an empty location
-  // Mocked behavior: calendarClient.createEvent resolves with a created event
+  // Expected output: { eventId, htmlLink: null }
   test('Meetup without a winner gets an empty location', async () => {
     const user = await createUserN(1);
     const group = await createGroup(user.id);
@@ -147,10 +150,11 @@ describe('Mocked: calendarClient.createEvent', () => {
     mockCalendar.mockReturnValue({ events: { insert: mockInsert } } as never);
   });
 
+  // Mocked behavior: googleapis calendar.events.insert resolves
   // Input: event with description, location and attendees
+  // Expected status code: N/A (direct client call, no HTTP request)
   // Expected behavior: all fields, timezone, attendees and update notifications are sent to Google
   // Expected output: { externalId, htmlLink } from Google's response
-  // Mocked behavior: googleapis calendar.events.insert resolves
   test('Sends event fields, timezone, attendees, and update notifications to Google', async () => {
     mockInsert.mockResolvedValue({
       data: { id: 'google-event-123', htmlLink: 'https://calendar.google.com/event/123' },
@@ -179,9 +183,11 @@ describe('Mocked: calendarClient.createEvent', () => {
     });
   });
 
-  // Input: event without description, location or attendees
-  // Expected behavior: empty optional fields are omitted and no attendee notifications are sent
   // Mocked behavior: googleapis calendar.events.insert resolves without htmlLink
+  // Input: event without description, location or attendees
+  // Expected status code: N/A (direct client call, no HTTP request)
+  // Expected behavior: empty optional fields are omitted and no attendee notifications are sent
+  // Expected output: { externalId, htmlLink: null, duplicate: false }
   test('Omits empty optional fields and skips attendee notifications when there are no attendees', async () => {
     mockInsert.mockResolvedValue({ data: { id: 'google-event-456' } });
 
@@ -194,18 +200,22 @@ describe('Mocked: calendarClient.createEvent', () => {
     expect(requestBody).not.toHaveProperty('location');
   });
 
-  // Input: any event
-  // Expected behavior: a response without an event id is an upstream failure
   // Mocked behavior: googleapis calendar.events.insert resolves with no id
+  // Input: any event
+  // Expected status code: N/A (direct client call; UpstreamError maps to 502)
+  // Expected behavior: a response without an event id is an upstream failure
+  // Expected output: rejects with UpstreamError
   test('Rejects a response without an event id', async () => {
     mockInsert.mockResolvedValue({ data: {} });
 
     await expect(calendarClient.createEvent('oauth-token', noExtras)).rejects.toBeInstanceOf(UpstreamError);
   });
 
-  // Input: an event id Google already has
-  // Expected output: { duplicate: true } with the requested id instead of an error
   // Mocked behavior: googleapis calendar.events.insert rejects with status 409
+  // Input: an event id Google already has
+  // Expected status code: N/A (direct client call, no HTTP request)
+  // Expected behavior: a 409 from Google is treated as "already created" rather than an error
+  // Expected output: { duplicate: true } with the requested id instead of an error
   test('Reports an existing event id as a duplicate', async () => {
     mockInsert.mockRejectedValue({ status: 409 });
 
@@ -213,9 +223,11 @@ describe('Mocked: calendarClient.createEvent', () => {
       .resolves.toEqual({ externalId: noExtras.eventId, htmlLink: null, duplicate: true });
   });
 
-  // Input: revoked token, or a token without the calendar.events scope
-  // Expected behavior: mapped to UpstreamError (502), never 401, which would sign the user out of MeetFair
   // Mocked behavior: googleapis calendar.events.insert rejects with status 401, then 403 insufficientPermissions
+  // Input: revoked token, or a token without the calendar.events scope
+  // Expected status code: N/A (direct client call; UpstreamError maps to 502)
+  // Expected behavior: mapped to UpstreamError (502), never 401, which would sign the user out of MeetFair
+  // Expected output: rejects with status 502 and a message asking the user to re-authorize
   test('Maps invalid Google credentials to UpstreamError', async () => {
     mockInsert.mockRejectedValueOnce({ status: 401 });
     await expect(calendarClient.createEvent('revoked-token', noExtras))
@@ -226,9 +238,11 @@ describe('Mocked: calendarClient.createEvent', () => {
       .rejects.toEqual(expect.objectContaining({ status: 502, message: expect.stringContaining('re-authorize') }));
   });
 
-  // Input: any event
-  // Expected behavior: rate limits and unexpected failures become UpstreamError (502)
   // Mocked behavior: googleapis calendar.events.insert rejects with 429, 403 userRateLimitExceeded, a network error
+  // Input: any event
+  // Expected status code: N/A (direct client call; UpstreamError maps to 502)
+  // Expected behavior: rate limits and unexpected failures become UpstreamError (502)
+  // Expected output: rejects with UpstreamError: a "rate limit" message, or "Failed to create event in Google Calendar."
   test('Maps Google rate limits and unexpected create failures to UpstreamError', async () => {
     mockInsert.mockRejectedValueOnce({ status: 429 });
     await expect(calendarClient.createEvent('oauth-token', noExtras))

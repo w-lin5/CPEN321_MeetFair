@@ -124,13 +124,17 @@ function vote(meetupId: string, userId: string, placeId: string): Test {
 // Interface: Socket.IO handshake
 describe('Unmocked: socket authentication', () => {
   // Input: no token / forged token
+  // Expected status code: N/A (socket.io handshake; rejected with a connect_error)
   // Expected behavior: connection refused with "Unauthorized"
+  // Expected output: connect_error "Unauthorized"
   test.each([['missing', undefined], ['invalid', 'not.a.token']])('Rejects a %s token', async (_label, token) => {
     await expect(client(token)).rejects.toThrow('Unauthorized');
   });
 
   // Input: token sent as an Authorization: Bearer header instead of in the auth payload
+  // Expected status code: N/A (socket.io connection and event)
   // Expected behavior: connection accepted and the user can join their meetup
+  // Expected output: ack { ok: true } for meetup:join
   test('Accepts a Bearer header', async () => {
     const { member, meetup } = await setup();
     const socket = connect(url, {
@@ -153,6 +157,8 @@ describe('Unmocked: socket authentication', () => {
 // Interface: "meetup:join" / "meetup:leave" events
 describe('Unmocked: meetup:join', () => {
   // Input: group member joins; outsider / missing meetup / malformed id
+  // Expected status code: N/A (socket.io events; results are acknowledgements)
+  // Expected behavior: only the group member is added to the meetup room
   // Expected output: ack { ok: true }; ack { ok: false } with the matching error message
   test('Members join, others are rejected', async () => {
     const { outsider, member, meetup } = await setup();
@@ -166,7 +172,9 @@ describe('Unmocked: meetup:join', () => {
   });
 
   // Input: join without an ack callback
+  // Expected status code: N/A (socket.io event without acknowledgement)
   // Expected behavior: the socket still joins the room and receives later updates
+  // Expected output: a "vote:updated" event after the organizer votes
   test('Join without an ack still subscribes', async () => {
     const { organizer, member, meetup } = await setup();
     const socket = await client(signSessionToken(member.id));
@@ -180,7 +188,9 @@ describe('Unmocked: meetup:join', () => {
   });
 
   // Input: member leaves the room (and sends a malformed leave), then another member votes
+  // Expected status code: N/A (socket.io events; results are acknowledgements)
   // Expected behavior: leave acks { ok: true } / { ok: false }; the departed socket receives nothing
+  // Expected output: ack { ok: true }, then { ok: false, ... } for the malformed id; no "vote:updated" events
   test('meetup:leave stops updates', async () => {
     const { organizer, member, meetup } = await setup();
     const memberSocket = await client(signSessionToken(member.id));
@@ -201,7 +211,9 @@ describe('Unmocked: meetup:join', () => {
 // Interface: "vote:updated" and "meetup:status" broadcasts
 describe('Unmocked: live meetup updates', () => {
   // Input: two members in the room; one votes over REST, then repeats the same vote
+  // Expected status code: N/A (socket.io broadcast triggered by PUT /vote)
   // Expected behavior: both receive exactly one tally update; a rejected outsider receives nothing
+  // Expected output: "vote:updated" { meetupId, candidates } with vote counts [0, 1, 0]
   test('Broadcasts the tally to joined members only when a vote changes', async () => {
     const { organizer, member, outsider, meetup } = await setup();
     const organizerSocket = await client(signSessionToken(organizer.id));
@@ -226,7 +238,9 @@ describe('Unmocked: live meetup updates', () => {
   });
 
   // Input: organizer finalizes while a member is joined
+  // Expected status code: N/A (socket.io broadcast triggered by POST /finalize)
   // Expected behavior: member receives "meetup:status" with FINALIZED and the winner
+  // Expected output: "meetup:status" { status: "FINALIZED", winner: { placeId: PLACE_3 } }
   test('Broadcasts the finalize with the winner', async () => {
     const { organizer, member, meetup } = await setup();
     const memberSocket = await client(signSessionToken(member.id));
@@ -268,10 +282,10 @@ describe('Unmocked: trip and participation updates', () => {
   });
 
   // Input: organizer joins the room of a FINALIZED meetup; a participant starts a trip and sends four locations in quick
-  //   succession, stops sending for longer than two update intervals, then sends a fifth location
+  //        succession, stops sending for longer than two update intervals, then sends a fifth location
   // Expected status code: 200 for every REST call
   // Expected behavior: the burst produces one immediate "trip:updated" and one delayed "trip:updated"; by the delayed event
-  //   the trip list has the latest location. The idle period produces no events, and the fifth location is announced at once
+  //                    the trip list has the latest location. The idle period produces no events, and the fifth location is announced at once
   // Expected output: each event is { meetupId } only, without coordinates
   test('a burst of locations is announced once immediately and once after the update interval', async () => {
     const organizer = await createUserN(1);
@@ -313,7 +327,7 @@ describe('Unmocked: trip and participation updates', () => {
   // Input: organizer joins the room of a SETUP meetup; a member submits, edits, then leaves their participation over REST
   // Expected status code: 200; 200; 204
   // Expected behavior: the organizer receives "meetup:updated" after each change and no "group:meetup-deleted" notice;
-  //   the meetup read after each change shows the member's current details
+  //                    the meetup read after each change shows the member's current details
   // Expected output: each event is { meetupId }
   test('entering, editing and leaving details silently updates an already-open meetup', async () => {
     const organizer = await createUserN(1);

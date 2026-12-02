@@ -15,6 +15,7 @@ import {
 // Interface: HTTP error classes
 describe('Unmocked: HTTP errors', () => {
   // Input: each error class constructed without a message
+  // Expected status code: N/A (error object, no HTTP request)
   // Expected behavior: default status code and default message are used
   // Expected output: [status, message] for the class
   test.each([
@@ -33,6 +34,7 @@ describe('Unmocked: HTTP errors', () => {
   });
 
   // Input: each error class constructed with a custom message
+  // Expected status code: N/A (error object, no HTTP request)
   // Expected behavior: custom message replaces the default; status code is unchanged
   // Expected output: [status, custom message] for the class
   test.each([
@@ -50,6 +52,7 @@ describe('Unmocked: HTTP errors', () => {
   });
 
   // Input: ValidationError built from a list of problems
+  // Expected status code: N/A (error object, no HTTP request)
   // Expected behavior: status 400, generic message, details preserved
   // Expected output: { status: 400, message: "Invalid request", details }
   test('ValidationError carries its details', () => {
@@ -65,6 +68,7 @@ describe('Unmocked: HTTP errors', () => {
 // Interface: errorHandler (common/middleware/error-handler.ts)
 describe('Unmocked: errorHandler', () => {
   // Input: an HttpError raised after the response headers were already sent
+  // Expected status code: N/A (middleware called directly, no HTTP request)
   // Expected behavior: no JSON error is written; the error is passed on to Express's default handler via next
   // Expected output: next(err) called once; res.status never called
   test('Delegates to Express once headers are sent', () => {

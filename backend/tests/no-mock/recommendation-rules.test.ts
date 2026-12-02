@@ -11,6 +11,7 @@ describe('Unmocked: rankCandidates', () => {
     ({ placeId, name, address: '', location: { lat: 49.26, lng: -123.25 }, types: ['cafe'] });
 
   // Input: one place and no members
+  // Expected status code: N/A (pure function call, no HTTP request)
   // Expected behavior: no score is computed, because an average over no members is undefined
   // Expected output: []
   test('ranks nothing when there are no members', () => {
@@ -18,6 +19,7 @@ describe('Unmocked: rankCandidates', () => {
   });
 
   // Input: one member; the same place ID listed twice with 10-minute trips, plus a different place 5 minutes away
+  // Expected status code: N/A (pure function call, no HTTP request)
   // Expected behavior: the closer place ranks first; the equal entries keep their input order
   // Expected output: Closer, First listing, Second listing
   test('keeps the input order of equally scored entries for the same place', () => {
@@ -33,7 +35,8 @@ describe('Unmocked: rankCandidates', () => {
 // Interface isPlaceOpenAt (internal; used by the Google Places client)
 describe('Unmocked: isPlaceOpenAt', () => {
   // Input: a venue with 24-hour weekly hours whose date-specific hours list no openings; a time 1 day from now and a time
-  //   8 days from now, both without a request time
+  //        8 days from now, both without a request time
+  // Expected status code: N/A (pure function call, no HTTP request)
   // Expected behavior: the 7-day window for date-specific hours starts today, so the closure applies only to the first time
   // Expected output: false; true
   test('applies date-specific hours to the next seven days when no request time is given', () => {

@@ -210,11 +210,11 @@ describe('Mocked: POST /api/meetups/:meetupId/recommendations/from-places', () =
   });
 
   // Mocked behavior: searchNearby returns places a-d; both participants (organizer WALK, other DRIVE, no Fair Credit)
-  //   reach a, b, c, d in 40/10/20/30 minutes; recommendationService.generate echoes its candidates
+  //                  reach a, b, c, d in 40/10/20/30 minutes; recommendationService.generate echoes its candidates
   // Input: organizer generates recommendations
   // Expected status code: 201
   // Expected behavior: travel times are requested per participant (location and mode) to every place, Fair Credit
-  //   is read for the meetup's group, and generate receives the 3 lowest-scoring places
+  //                    is read for the meetup's group, and generate receives the 3 lowest-scoring places
   // Expected output: candidates b, c, d, best first, each with its score breakdown and per-member travel
   test('ranks Google places by score and generates the best three', async () => {
     const groupId = '507f1f77bcf86cd799439014';
@@ -273,11 +273,11 @@ describe('Mocked: POST /api/meetups/:meetupId/recommendations/from-places', () =
   });
 
   // Mocked behavior: getForMember returns two participants and searchNearby returns 3 places, but travelSeconds
-  //   returns travel times for the first participant only
+  //                  returns travel times for the first participant only
   // Input: organizer generates recommendations
   // Expected status code: 400
   // Expected behavior: missing times make the places unreachable instead of scoring the group on one member's
-  //   trip; generate and transitionStatus are not called
+  //                    trip; generate and transitionStatus are not called
   // Expected output: { error: "Not enough nearby places found. At least 3 are needed to start voting." }
   test('does not start voting when one participant has no travel times', async () => {
     searchMock.mockResolvedValue(['a', 'b', 'c'].map(placeId => ({

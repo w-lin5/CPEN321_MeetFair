@@ -26,6 +26,8 @@ describe('Unmocked: POST /api/auth/google', () => {
 
   // Input: idToken that is not a string / blank / over the length limit
   // Expected status code: 400
+  // Expected behavior: rejected; no user created
+  // Expected output: { error: "Invalid request", details: ["idToken must be a non-empty string of at most 4096 characters"] }
   test.each([[123], ['   '], ['x'.repeat(5000)]])('Invalid idToken %#', async (idToken) => {
     const res = await request(createApp()).post('/api/auth/google').send({ idToken });
 
@@ -36,6 +38,7 @@ describe('Unmocked: POST /api/auth/google', () => {
 
   // Input: syntactically invalid JSON
   // Expected status code: 400
+  // Expected behavior: the body is rejected before any route logic runs
   // Expected output: { error: "Malformed JSON body" }
   test('Malformed JSON', async () => {
     const res = await request(createApp())
@@ -65,6 +68,7 @@ describe('Unmocked: POST /api/auth/google', () => {
 describe('Unmocked: GET /api/users/me', () => {
   // Input: valid session token for an existing user
   // Expected status code: 200
+  // Expected behavior: the user is loaded from the id in the verified session token
   // Expected output: the user with `id` and without `_id` / `__v`
   test('Returns the signed-in user', async () => {
     const user = await createUser();
@@ -80,6 +84,7 @@ describe('Unmocked: GET /api/users/me', () => {
   //        restarting while the phone keeps its stored token)
   // Expected status code: 200 for both
   // Expected behavior: the session lives in the token, not in server memory
+  // Expected output: the same user (id) from both app instances
   test('Token survives a server restart', async () => {
     const user = await createUser();
     const token = bearer(user.id);
@@ -94,6 +99,7 @@ describe('Unmocked: GET /api/users/me', () => {
 
   // Input: no Authorization header
   // Expected status code: 401
+  // Expected behavior: the request is rejected before the route runs
   // Expected output: { error: "Missing bearer token" }
   test('No token', async () => {
     const res = await request(createApp()).get('/api/users/me');
@@ -104,6 +110,8 @@ describe('Unmocked: GET /api/users/me', () => {
 
   // Input: wrong scheme / empty token / tampered token
   // Expected status code: 401
+  // Expected behavior: the request is rejected before the route runs
+  // Expected output: { error } describing the missing or invalid token
   test.each([
     ['Basic abc'],
     ['Bearer '],
@@ -118,6 +126,7 @@ describe('Unmocked: GET /api/users/me', () => {
   // Input: token older than its TTL (the user has been away > 7 days)
   // Expected status code: 401
   // Expected behavior: the app must send the user back to sign-in
+  // Expected output: { error: "Invalid or expired session token" }
   test('Expired token', async () => {
     const user = await createUser();
     const eightDaysMs = 8 * 24 * 60 * 60 * 1000;
@@ -133,6 +142,7 @@ describe('Unmocked: GET /api/users/me', () => {
 
   // Input: valid token whose user no longer exists
   // Expected status code: 404
+  // Expected behavior: a valid token for a removed account does not return any user data
   // Expected output: { error: "User not found" }
   test('Deleted user', async () => {
     const user = await createUser();
