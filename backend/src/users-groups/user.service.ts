@@ -36,6 +36,11 @@ function displayNameOf(user: { name: string; displayName?: string | null | undef
   return user.displayName ?? user.name;
 }
 
+// True when the user chose their own name (stored displayName is null until they do)
+function hasCustomDisplayName(user: { displayName?: string | null | undefined }): boolean {
+  return user.displayName != null;
+}
+
 // null clears the custom name so the Google name is shown again
 async function updateDisplayName(userId: string, displayName: string | null) {
   const updated = await UserModel.findByIdAndUpdate(
@@ -47,4 +52,5 @@ async function updateDisplayName(userId: string, displayName: string | null) {
   return updated;
 }
 
-export const userService = { upsertFromGoogle, signInWithGoogle, getById, findByIds, displayNameOf, updateDisplayName };
+export const userService = { upsertFromGoogle, signInWithGoogle, getById, findByIds, displayNameOf, hasCustomDisplayName,
+  updateDisplayName };
