@@ -7,11 +7,7 @@
 | 2026-10-19 | All Sections | Initial submission for CP1 |
 | 2026-11-04 | 2.1.1, 2.1.2, 2.1.3, 2.3, 2.4, 3.2, 4.1, 4.2 | CP2: documented Recommendation Engine interfaces and test commands; updated Create or Join Group and Vote on a Candidate scenarios, automated coverage, and manual multi-user cases; clarified mocked tests and removed references to nonexistent models; updated the commit hash and coverage reports; removed a leftover placeholder and added the automated no-network Create or Join Group test. |
 | 2026-11-19 | 2.1.1, 3.1, 3.2, 4.1, 4.2 | CP3: Added dedicated backend and Android NFR tests for Security and Access Control (HTTPS/WSS, session verification, role restrictions, Calendar token non-persistence) and Location Privacy (consent, authorization, point retention, coordinate-free realtime events, sharing notifications). Added missing backend test-file references. Updated front-end test specifications with the E2E suites covering all use cases and failure scenarios across Features 2, 4, and 5 with updated setup and run instructions. |
-| 2026-11-27 | 2.1.1 | M3: Added live-trip API test references and clarified which interfaces have mocked cases, which dependencies those cases replace, and why some interfaces are verified through integration or unit tests alone. |
-| 2026-11-27 | 2.1.2, 2.5 | M3: Added a combined mocked and unmocked interface coverage report and recorded its tested commit. |
-| 2026-11-27 | 2.1.1, 2.5 | M3: Added Google provider and live-trip interface tests, updated the mocked dependency references, and documented the resulting coverage. |
-| 2026-11-28 | 2.1.1, 2.1.2, 2.5 | M3: Added mocked and unmocked tests that raise the combined interface coverage to 100%. Added the internal interfaces tested directly, updated the mocked components, and replaced the explanation of the former coverage gaps. |
-| 2026-12-02 | 2.1.1, 2.5, 3.1, 4.2.4 | M3: Linked each backend test reference to the line of its describe group (or test) and completed the Interface, Input, Expected status code, Expected behavior, Expected output and Mocked behavior comments in all backend tests. |
+| 2026-12-02 | 2.1.1, 2.1.2, 2.5, 3.1, 4.2.4 | M3: Added live-trip API and Google provider test references; clarified mocked interfaces, replaced dependencies and interfaces covered by integration or unit tests. Added and updated mocked and unmocked interface tests, documented internal interfaces tested directly, and reported 100% combined interface coverage with the tested commit. Linked backend test references to their describe groups or tests, and completed the Interface, Input, Expected status code, Expected behavior, Expected output and Mocked behavior comments in backend tests. |
 ---
 
 ## 2. Back-end Test Specification: APIs
@@ -232,12 +228,25 @@ The frontend end-to-end (E2E) suite consists of four test classes covering the c
 
 #### Instructions to Run Front-end Tests
 
-1. **Prerequisites**:
+1. **Local JVM Unit Tests**:
+   - These tests are in `frontend/app/src/test/` and run locally without an emulator or running back end.
+   - From the `frontend` directory, run:
+     - **Linux / macOS (Bash)**:
+       ```bash
+       ./gradlew testDebugUnitTest
+       ```
+     - **Windows (PowerShell)**:
+       ```powershell
+       .\gradlew.bat testDebugUnitTest
+       ```
+   - The HTML report is generated at `frontend/app/build/reports/tests/testDebugUnitTest/index.html`.
+
+2. **E2E Prerequisites**:
    - An Android emulator or connected physical device running API 26+ (e.g., Pixel 9 on Android 15 / API 35).
    - The back end running and reachable at the URL configured in `API_BASE_URL`.
    - MeetFair signed in with a valid Google account on the test device, with the group list displayed on screen.
 
-2. **Automated Single-User Execution**:
+3. **Automated Single-User Execution**:
    - Run the dedicated runner script from the repository root:
      - **Linux / macOS (Bash)**:
        ```bash
@@ -252,7 +261,7 @@ The frontend end-to-end (E2E) suite consists of four test classes covering the c
    - The script builds and installs the app and test APKs, checks that the user is signed in on the group list, and runs the 26 single-user automated E2E tests across all four test suites.
    - Multi-user test are skipped automatically during standard single-device runs without failing.
 
-3. **Multi-User Interactive Execution**:
+4. **Multi-User Interactive Execution**:
    - Keep Device B signed in to MeetFair as the manual companion. Run the hybrid script from the repository root. Like the standard E2E runner, it starts the backend, uses `run-frontend` to start the default `Pixel_9` emulator when none is connected, builds/installs/launches the app, and waits for Device A sign-in before running Gradle:
      - **Linux / macOS (Bash)**:
        ```bash
@@ -265,7 +274,7 @@ The frontend end-to-end (E2E) suite consists of four test classes covering the c
        ```
    - The runner selects the nine test methods marked for multi-user execution across the four E2E classes. Device A runs the automated flow and pauses at coordinated steps to show a numbered `manualStep` dialog with explicit Device B actions. Follow the steps on Device B, then tap **Continue here on Device A**; the test checks that the shared state updated across both accounts.
 
-4. **Test Isolation and Teardown**:
+5. **Test Isolation and Teardown**:
    - All tests extend `BaseE2ETest`.
    - Every test creates uniquely named groups with timestamp suffixes (`uniqueName`), preventing collisions and state pollution between runs.
    - UI elements are located by semantic test tags defined in `ui/common/TestTags.kt`.
@@ -511,6 +520,87 @@ Covers Share Live Location and View Members' Location.
 
 #### 4.2.5. Test Logs
 
+##### Latest run (2026-12-01)
+
+```
+==> Running frontend E2E tests (com.example.cpen321application.e2e.CreateJoinGroupTest,com.example.cpen321application.e2e.FinalizeMeetupTest,com.example.cpen321application.e2e.ShareLiveLocationTest,com.example.cpen321application.e2e.VotingTest) ...
+
+> Task :app:connectedDebugAndroidTest
+Starting 35 tests on Pixel_9(AVD) - 16
+
+com.example.cpen321application.e2e.CreateJoinGroupTest > leaveGroup_nonOrganizerCanLeave[Pixel_9(AVD) - 16] SKIPPED
+
+Pixel_9(AVD) - 16 Tests 2/35 completed. (1 skipped) (0 failed)
+Pixel_9(AVD) - 16 Tests 3/35 completed. (1 skipped) (0 failed)
+Pixel_9(AVD) - 16 Tests 4/35 completed. (1 skipped) (0 failed)
+
+> Task :app:connectedDebugAndroidTest
+
+com.example.cpen321application.e2e.CreateJoinGroupTest > joinGroup_success[Pixel_9(AVD) - 16] SKIPPED
+
+Pixel_9(AVD) - 16 Tests 8/35 completed. (2 skipped) (0 failed)
+Pixel_9(AVD) - 16 Tests 9/35 completed. (2 skipped) (0 failed)
+
+> Task :app:connectedDebugAndroidTest
+
+com.example.cpen321application.e2e.CreateJoinGroupTest > removeMember_success[Pixel_9(AVD) - 16] SKIPPED
+
+Pixel_9(AVD) - 16 Tests 12/35 completed. (3 skipped) (0 failed)
+Pixel_9(AVD) - 16 Tests 14/35 completed. (3 skipped) (0 failed)
+Pixel_9(AVD) - 16 Tests 16/35 completed. (3 skipped) (0 failed)
+Pixel_9(AVD) - 16 Tests 17/35 completed. (3 skipped) (0 failed)
+Pixel_9(AVD) - 16 Tests 18/35 completed. (3 skipped) (0 failed)
+Pixel_9(AVD) - 16 Tests 20/35 completed. (3 skipped) (0 failed)
+
+> Task :app:connectedDebugAndroidTest
+
+com.example.cpen321application.e2e.FinalizeMeetupTest > finalize_unresolvedTieOffersOnlyTiedCandidates[Pixel_9(AVD) - 16] SKIPPED
+
+Pixel_9(AVD) - 16 Tests 22/35 completed. (4 skipped) (0 failed)
+Pixel_9(AVD) - 16 Tests 24/35 completed. (4 skipped) (0 failed)
+
+> Task :app:connectedDebugAndroidTest
+
+com.example.cpen321application.e2e.FinalizeMeetupTest > finalize_earlyCountsOnlyLockedVotes[Pixel_9(AVD) - 16] SKIPPED
+
+Pixel_9(AVD) - 16 Tests 26/35 completed. (5 skipped) (0 failed)
+Pixel_9(AVD) - 16 Tests 27/35 completed. (5 skipped) (0 failed)
+Pixel_9(AVD) - 16 Tests 28/35 completed. (5 skipped) (0 failed)
+Pixel_9(AVD) - 16 Tests 29/35 completed. (5 skipped) (0 failed)
+
+> Task :app:connectedDebugAndroidTest
+
+com.example.cpen321application.e2e.ShareLiveLocationTest > shareLocation_anotherMemberSeesTripStatus[Pixel_9(AVD) - 16] SKIPPED
+
+com.example.cpen321application.e2e.ShareLiveLocationTest > shareLocation_deniedPermission[Pixel_9(AVD) - 16] SKIPPED
+
+Pixel_9(AVD) - 16 Tests 34/35 completed. (7 skipped) (0 failed)
+Pixel_9(AVD) - 16 Tests 35/35 completed. (7 skipped) (0 failed)
+
+> Task :app:connectedDebugAndroidTest
+
+com.example.cpen321application.e2e.VotingTest > vote_afterFinalizeShowsNotOpenAndClosesVoting[Pixel_9(AVD) - 16] SKIPPED
+
+Pixel_9(AVD) - 16 Tests 38/35 completed. (8 skipped) (0 failed)
+Pixel_9(AVD) - 16 Tests 39/35 completed. (8 skipped) (0 failed)
+Pixel_9(AVD) - 16 Tests 40/35 completed. (8 skipped) (0 failed)
+Pixel_9(AVD) - 16 Tests 41/35 completed. (8 skipped) (0 failed)
+
+> Task :app:connectedDebugAndroidTest
+
+com.example.cpen321application.e2e.VotingTest > vote_nonParticipantSeesNoVoteButtons[Pixel_9(AVD) - 16] SKIPPED
+
+com.example.cpen321application.e2e.VotingTest > vote_otherMemberVotesAppearLive[Pixel_9(AVD) - 16] SKIPPED
+
+Finished 45 tests on Pixel_9(AVD) - 16
+
+BUILD SUCCESSFUL in 6m 58s
+71 actionable tasks: 1 executed, 70 up-to-date
+==> Frontend E2E tests finished.
+```
+
+**Result:** The four test classes contain 35 `@Test` methods in total (14 in `CreateJoinGroupTest`, 10 in `FinalizeMeetupTest`, 5 in `ShareLiveLocationTest`, and 6 in `VotingTest`). The run reported 8 skipped tests and 0 failures, so 27 tests passed. `SKIPPED` means a test was deliberately not run, because it requires a multi-device setup or a specific permission/device state; skipped tests are not failures.
+
 ```
 ==> Running frontend E2E tests (com.example.cpen321application.e2e.CreateJoinGroupTest,com.example.cpen321application.e2e.FinalizeMeetupTest,com.example.cpen321application.e2e.ShareLiveLocationTest,com.example.cpen321application.e2e.VotingTest) ...
 
@@ -577,4 +667,4 @@ BUILD SUCCESSFUL in 9m 3s
 ==> Frontend E2E tests finished.
 ```
 
-*(Note on Test Count: The suite contains 35 total test methods across the four test classes: 26 automated single-user tests and 9 multi-user tests. In standard single-device runs, all 26 automated tests execute and pass, while the 9 multi-user tests are cleanly skipped via `assumeMultiUserRun()`. The counter showing `44/35 completed` is an Android Gradle Plugin (AGP) console reporting artifact that double-counts skipped assumption events—26 passed + 9 skipped × 2 = 44—without affecting build success (0 failed). The 9 multi-user tests can be run interactively across two devices using the hybrid runner in Section 4.1).*
+*(Note on Test Count: The four test classes contain 35 test methods. The older console transcript reports `Finished 44 tests` and progress beyond `/35`, which does not match that source count. Treat that number as a console reporting discrepancy; the transcript does not establish its cause. In that run, the reported skipped and failed totals were 9 skipped and 0 failed. Multi-user tests can be run interactively across two devices using the hybrid runner in Section 4.1.)*
