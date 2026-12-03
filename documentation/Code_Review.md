@@ -6,6 +6,7 @@
 | ----------------- | --------------------- | ------------- |
 | 2026-11-04 | 2.1-2.4 | CP2 updates: documented the Codacy automated code review results, including the remaining unfixed issues per category and code pattern, with justifications. |
 | 2026-11-19 | 2.1-2.4, 3.1, 3.3 | Updated the Codacy results, commit hash and screenshots. Recorded Peer Review with Ledger, its scores and reported faults, along with the fixes, regression tests and commit references.
+| 2026-12-02 | 2.1 | M3: Updated Commit Hash with the latest commit.
 
 ---
 
@@ -13,7 +14,7 @@
 
 ### 2.1. Commit Hash Where Codacy Ran
 
-`007f4557c6db951b38db8e6599a6d03a48c1b761`
+`927d783a843b6f0045e3c74ce7aad8f88f2c5724`
 
 ### 2.2. Unfixed Issues per Codacy Category
 
